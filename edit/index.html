@@ -1,0 +1,1066 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Image Editor</title>
+<script src="../theme.js"></script>
+<link rel="stylesheet" href="style.css?v=14">
+</head>
+<body>
+
+<header id="menubar">
+  <div class="brand">Image Editor</div>
+  <nav id="menu-nav" role="menubar">
+    <div class="menu" data-menu="file">
+      <button class="menu-name" role="menuitem">File</button>
+      <ul class="menu-dropdown">
+        <li data-action="new"><span>New</span><kbd>⌘N</kbd></li>
+        <li data-action="open"><span>Open Project…</span><kbd>⌘O</kbd></li>
+        <li class="menu-sep"></li>
+        <li data-action="save"><span>Save Project</span><kbd>⌘S</kbd></li>
+        <li data-action="export"><span>Export…</span><kbd>⌘E</kbd></li>
+        <li class="menu-sep"></li>
+        <li data-action="reset"><span>Reset to Original</span></li>
+      </ul>
+    </div>
+    <div class="menu" data-menu="edit">
+      <button class="menu-name" role="menuitem">Edit</button>
+      <ul class="menu-dropdown">
+        <li data-action="undo"><span>Undo</span><kbd>⌘Z</kbd></li>
+        <li class="menu-sep"></li>
+        <li data-action="free-transform"><span>Free Transform</span></li>
+      </ul>
+    </div>
+    <div class="menu" data-menu="image">
+      <button class="menu-name" role="menuitem">Image</button>
+      <ul class="menu-dropdown">
+        <li data-action="image-size"><span>Image Size…</span></li>
+        <li data-action="crop"><span>Crop</span></li>
+        <li class="menu-sep"></li>
+        <li data-submenu="rotation"><span>Image Rotation ▸</span>
+          <ul class="menu-dropdown menu-sub">
+            <li data-action="rot-right"><span>90° Clockwise</span></li>
+            <li data-action="rot-left"><span>90° Counter-Clockwise</span></li>
+            <li class="menu-sep"></li>
+            <li data-action="flip-h"><span>Flip Horizontal</span></li>
+            <li data-action="flip-v"><span>Flip Vertical</span></li>
+          </ul>
+        </li>
+        <li data-submenu="adjustments"><span>Adjustments ▸</span>
+          <ul class="menu-dropdown menu-sub">
+            <li data-action="adj-focus"><span>Develop (Lightroom-style)…</span></li>
+            <li data-action="adj-auto"><span>Auto Tone</span></li>
+            <li data-action="filter-sepia"><span>Sepia</span></li>
+            <li data-action="filter-invert"><span>Invert</span></li>
+          </ul>
+        </li>
+      </ul>
+    </div>
+    <div class="menu" data-menu="layer">
+      <button class="menu-name" role="menuitem">Layer</button>
+      <ul class="menu-dropdown">
+        <li data-submenu="new-layer"><span>New ▸</span>
+          <ul class="menu-dropdown menu-sub">
+            <li data-action="add-image-layer"><span>Image Layer…</span></li>
+            <li data-action="add-fill-layer"><span>Fill Layer</span></li>
+            <li data-action="add-text-layer"><span>Text Layer</span></li>
+          </ul>
+        </li>
+        <li data-action="delete-layer"><span>Delete Layer</span></li>
+        <li class="menu-sep"></li>
+        <li data-action="lock-layer"><span>Lock / Unlock Layer</span></li>
+      </ul>
+    </div>
+    <div class="menu" data-menu="select">
+      <button class="menu-name" role="menuitem">Select</button>
+      <ul class="menu-dropdown">
+        <li data-action="select-all"><span>All</span><kbd>⌘A</kbd></li>
+        <li data-action="select-deselect"><span>Deselect</span><kbd>⌘D</kbd></li>
+      </ul>
+    </div>
+    <div class="menu" data-menu="filter">
+      <button class="menu-name" role="menuitem">Filter</button>
+      <ul class="menu-dropdown">
+        <li data-action="filter-blur"><span>Blur</span></li>
+        <li data-action="filter-sharpen"><span>Sharpen</span></li>
+        <li data-action="filter-sepia"><span>Sepia</span></li>
+        <li data-action="filter-invert"><span>Invert</span></li>
+      </ul>
+    </div>
+    <div class="menu" data-menu="view">
+      <button class="menu-name" role="menuitem">View</button>
+      <ul class="menu-dropdown">
+        <li data-action="zoom-in"><span>Zoom In</span><kbd>⌘+</kbd></li>
+        <li data-action="zoom-out"><span>Zoom Out</span><kbd>⌘−</kbd></li>
+        <li data-action="zoom-fit"><span>Fit on Screen</span><kbd>⌘0</kbd></li>
+        <li class="menu-sep"></li>
+        <li data-action="toggle-rulers"><span>Rulers &amp; Guides</span><kbd>⌘;</kbd></li>
+        <li data-action="clear-guides"><span>Clear Guides</span></li>
+      </ul>
+    </div>
+    <div class="menu" data-menu="window">
+      <button class="menu-name" role="menuitem">Window</button>
+      <ul class="menu-dropdown">
+        <li data-action="panel-properties"><span>Properties</span></li>
+        <li data-action="panel-history"><span>History</span></li>
+        <li data-action="panel-layers"><span>Layers</span></li>
+      </ul>
+    </div>
+    <div class="menu" data-menu="help">
+      <button class="menu-name" role="menuitem">Help</button>
+      <ul class="menu-dropdown">
+        <li data-action="about"><span>About Image Editor</span></li>
+      </ul>
+    </div>
+  </nav>
+  <div class="header-actions">
+    <button id="undo-btn" disabled title="Undo (Ctrl+Z)" hidden>↶</button>
+    <button id="save-project-btn" disabled hidden>Save</button>
+    <button id="open-project-btn" hidden>Open</button>
+    <input type="file" id="open-project-input" accept=".json,application/json" hidden>
+    <button id="reset-btn" disabled hidden>Reset</button>
+    <button id="new-btn" hidden>New</button>
+  </div>
+</header>
+
+<div id="tool-options" role="toolbar">
+  <section class="tool-group active" data-tool="move">
+    <span class="tool-label">Move</span>
+    <span class="inline-hint">Drag the active layer on the canvas. Edges may clip — content is preserved within the canvas bounds.</span>
+  </section>
+
+  <section class="tool-group" data-tool="crop">
+    <span class="tool-label">Crop</span>
+    <button id="crop-start" class="primary" disabled>Select Region</button>
+    <span id="crop-controls" class="hidden inline-row">
+      <button id="crop-apply" class="primary">Apply</button>
+      <button id="crop-cancel">Cancel</button>
+    </span>
+  </section>
+
+  <section class="tool-group" data-tool="resize">
+    <span class="tool-label">Resize</span>
+    <label class="inline">W <input type="number" id="resize-w" min="1"></label>
+    <label class="inline">H <input type="number" id="resize-h" min="1"></label>
+    <label class="inline checkbox"><input type="checkbox" id="resize-lock" checked> Lock ratio</label>
+    <button id="resize-apply" class="primary" disabled>Apply</button>
+  </section>
+
+  <section class="tool-group" data-tool="rotate">
+    <span class="tool-label">Rotate</span>
+    <button id="rot-left" disabled title="Rotate left 90°">⟲ 90°</button>
+    <button id="rot-right" disabled title="Rotate right 90°">⟳ 90°</button>
+    <span class="separator"></span>
+    <button id="flip-h" disabled title="Flip horizontal">⇄</button>
+    <button id="flip-v" disabled title="Flip vertical">⇅</button>
+    <span class="separator"></span>
+    <label class="inline">Angle</label>
+    <input type="range" id="rot-angle" min="-180" max="180" value="0" step="1" disabled style="width:140px;">
+    <input type="number" id="rot-angle-num" value="0" min="-180" max="180" step="1" disabled style="width:60px;">
+    <span class="separator"></span>
+    <button id="rot-apply" class="primary" disabled>Apply</button>
+    <button id="rot-reset" disabled>Reset</button>
+  </section>
+
+  <section class="tool-group" data-tool="erase">
+    <span class="tool-label">Brush</span>
+    <div class="seg">
+      <button class="mode-btn active" data-mode="erase" title="Eraser">⬚</button>
+      <button class="mode-btn" data-mode="brush" title="Brush">●</button>
+      <button class="mode-btn" data-mode="magic" title="Magic eraser">✦</button>
+      <button class="mode-btn" data-mode="picker" title="Pick color">⊙</button>
+      <button class="mode-btn" data-mode="fill" title="Fill all (paint bucket)">▣</button>
+      <button class="mode-btn" data-mode="gradient" title="Linear gradient (FG → BG, drag a line)">▦</button>
+    </div>
+    <span class="separator"></span>
+    <label class="inline">Size <span id="brush-size-val">30</span>px</label>
+    <input type="range" id="brush-size" min="2" max="300" value="30" disabled style="width:100px;">
+    <label class="inline">Opacity <span id="brush-opacity-val">100</span>%</label>
+    <input type="range" id="brush-opacity" min="1" max="100" value="100" disabled style="width:80px;">
+    <span id="brush-color-row" class="hidden inline-row">
+      <span class="separator"></span>
+      <label class="inline">Color</label>
+      <input type="color" id="brush-color" value="#ffffff">
+      <span id="brush-color-hex">#FFFFFF</span>
+    </span>
+    <span id="magic-tol-row" class="hidden inline-row">
+      <span class="separator"></span>
+      <label class="inline">Tolerance <span id="magic-tol-val">30</span></label>
+      <input type="range" id="magic-tol" min="0" max="100" value="30" style="width:80px;">
+    </span>
+    <p id="erase-hint" class="hint-text inline-hint"></p>
+  </section>
+
+  <section class="tool-group" data-tool="text">
+    <span class="tool-label">Text</span>
+    <label class="inline">Content</label>
+    <textarea id="text-content" rows="1" placeholder="Type your text…" style="width:200px; height:28px;">Your text</textarea>
+    <label class="inline">Font</label>
+    <select id="text-font">
+      <option value="sans-serif">Sans-serif</option>
+      <option value="serif">Serif</option>
+      <option value="monospace">Monospace</option>
+      <option value="Arial">Arial</option>
+      <option value="Helvetica">Helvetica</option>
+      <option value="Georgia">Georgia</option>
+      <option value="Times New Roman">Times New Roman</option>
+      <option value="Courier New">Courier New</option>
+      <option value="Verdana">Verdana</option>
+      <option value="Impact">Impact</option>
+      <option value="Comic Sans MS">Comic Sans MS</option>
+    </select>
+    <label class="inline">Size</label>
+    <input type="number" id="text-size" min="8" max="600" value="64" style="width:60px;">
+    <label class="inline">Weight</label>
+    <select id="text-weight">
+      <option value="normal">Normal</option>
+      <option value="bold" selected>Bold</option>
+      <option value="100">100</option>
+      <option value="300">300</option>
+      <option value="500">500</option>
+      <option value="700">700</option>
+      <option value="900">900</option>
+    </select>
+    <label class="inline">Color</label>
+    <input type="color" id="text-color" value="#000000">
+    <span id="text-color-hex">#000000</span>
+    <span class="separator"></span>
+    <label class="inline">X</label>
+    <input type="number" id="text-x" value="0" style="width:60px;">
+    <label class="inline">Y</label>
+    <input type="number" id="text-y" value="0" style="width:60px;">
+    <button id="text-add" class="primary" disabled>Add Text</button>
+  </section>
+
+  <section class="tool-group" data-tool="pen">
+    <span class="tool-label">Pen</span>
+    <span id="pen-status" style="font-size:12px; color: var(--muted);">Click to start a path</span>
+    <span class="separator"></span>
+    <label class="inline">Width <span id="pen-width-val">3</span>px</label>
+    <input type="range" id="pen-width" min="1" max="40" value="3" disabled style="width:100px;">
+    <label class="toggle-inline" style="font-size:12px;">
+      <input type="checkbox" id="pen-fill" disabled> Fill (closes path)
+    </label>
+    <span class="separator"></span>
+    <button id="pen-commit" class="primary" disabled>Stroke (Enter)</button>
+    <button id="pen-cancel" disabled>Cancel (Esc)</button>
+    <p class="hint-text inline-hint">Click to add an anchor. Press <b>Enter</b> to stroke onto the active image layer, or <b>Esc</b> to cancel. Switch to Path Selection (A) to drag anchors before committing.</p>
+  </section>
+
+  <section class="tool-group" data-tool="path-select">
+    <span class="tool-label">Path Selection</span>
+    <span id="path-select-status" style="font-size:12px; color: var(--muted);">No active path</span>
+    <p class="hint-text inline-hint">Drag any anchor of the active pen path to reposition it.</p>
+  </section>
+
+  <section class="tool-group" data-tool="healing">
+    <span class="tool-label">Healing Brush</span>
+    <span id="healing-source-status" style="font-size:12px; color: var(--muted);">No source — Alt-click to sample</span>
+    <span class="separator"></span>
+    <label class="inline">Size <span id="healing-size-val">40</span>px</label>
+    <input type="range" id="healing-size" min="2" max="200" value="40" disabled style="width:100px;">
+    <p class="hint-text inline-hint"><b>Alt-click</b> to sample texture, then drag to paint it while matching destination color (good for removing blemishes).</p>
+  </section>
+
+  <section class="tool-group" data-tool="clone">
+    <span class="tool-label">Clone Stamp</span>
+    <span id="clone-source-status" style="font-size:12px; color: var(--muted);">No source — Alt-click to sample</span>
+    <span class="separator"></span>
+    <label class="inline">Size <span id="clone-size-val">40</span>px</label>
+    <input type="range" id="clone-size" min="2" max="200" value="40" disabled style="width:100px;">
+    <label class="inline">Opacity <span id="clone-opacity-val">100</span>%</label>
+    <input type="range" id="clone-opacity" min="1" max="100" value="100" disabled style="width:80px;">
+    <p class="hint-text inline-hint"><b>Alt-click</b> on any image layer to set source, then drag to paint sampled pixels at the offset.</p>
+  </section>
+
+  <section class="tool-group" data-tool="history-brush">
+    <span class="tool-label">History Brush</span>
+    <label class="inline">Source step</label>
+    <select id="history-source" disabled style="max-width:160px;"></select>
+    <span class="separator"></span>
+    <label class="inline">Size <span id="history-size-val">40</span>px</label>
+    <input type="range" id="history-size" min="2" max="200" value="40" disabled style="width:100px;">
+    <p class="hint-text inline-hint">Pick a history step, then drag on the active image layer to paint pixels back from that snapshot.</p>
+  </section>
+
+  <section class="tool-group" data-tool="slice">
+    <span class="tool-label">Slice</span>
+    <span id="slice-count" style="font-size:12px; color: var(--muted);">0 slices</span>
+    <span class="separator"></span>
+    <select id="slice-format">
+      <option value="image/png">PNG</option>
+      <option value="image/jpeg">JPEG</option>
+      <option value="image/webp">WebP</option>
+    </select>
+    <button id="slice-export" class="primary" disabled>Export Slices</button>
+    <button id="slice-clear" disabled>Clear All</button>
+    <p class="hint-text inline-hint">Drag on the canvas to define export regions. Each slice exports as a separate file.</p>
+  </section>
+
+  <section class="tool-group" data-tool="notes">
+    <span class="tool-label">Notes</span>
+    <span id="notes-count" style="font-size:12px; color: var(--muted);">0 notes</span>
+    <span class="separator"></span>
+    <button id="notes-clear" disabled>Clear All</button>
+    <p class="hint-text inline-hint">Click on the canvas to add a sticky note. Drag to move, edit text inline, click × to delete. Notes are not exported.</p>
+  </section>
+
+  <section class="tool-group" data-tool="blur">
+    <span class="tool-label">Blur / Sharpen</span>
+    <div class="seg">
+      <button class="blur-mode-btn active" data-blur-mode="blur" title="Blur">●</button>
+      <button class="blur-mode-btn" data-blur-mode="sharpen" title="Sharpen">▲</button>
+    </div>
+    <span class="separator"></span>
+    <label class="inline">Size <span id="blur-size-val">40</span>px</label>
+    <input type="range" id="blur-size" min="5" max="200" value="40" disabled style="width:100px;">
+    <label class="inline">Strength <span id="blur-strength-val">50</span>%</label>
+    <input type="range" id="blur-strength" min="1" max="100" value="50" disabled style="width:80px;">
+    <p class="hint-text inline-hint">Drag on the active <b>image layer</b> to blur or sharpen pixels.</p>
+  </section>
+
+  <section class="tool-group" data-tool="dodge">
+    <span class="tool-label">Dodge / Burn / Sponge</span>
+    <div class="seg">
+      <button class="dodge-mode-btn active" data-dodge-mode="dodge" title="Dodge (lighten)">☀</button>
+      <button class="dodge-mode-btn" data-dodge-mode="burn" title="Burn (darken)">●</button>
+      <button class="dodge-mode-btn" data-dodge-mode="sponge" title="Sponge (desaturate)">◐</button>
+    </div>
+    <span class="separator"></span>
+    <label class="inline">Size <span id="dodge-size-val">40</span>px</label>
+    <input type="range" id="dodge-size" min="5" max="200" value="40" disabled style="width:100px;">
+    <label class="inline">Strength <span id="dodge-strength-val">30</span>%</label>
+    <input type="range" id="dodge-strength" min="1" max="100" value="30" disabled style="width:80px;">
+    <p class="hint-text inline-hint">Drag on the active <b>image layer</b> to lighten, darken, or desaturate.</p>
+  </section>
+
+  <section class="tool-group" data-tool="marquee">
+    <span class="tool-label">Marquee</span>
+    <div class="seg">
+      <button class="marquee-mode-btn active" data-marquee-mode="rect" title="Rectangle">▭</button>
+      <button class="marquee-mode-btn" data-marquee-mode="ellipse" title="Ellipse">◯</button>
+    </div>
+    <span class="separator"></span>
+    <button id="select-deselect" class="primary" disabled>Deselect (Esc)</button>
+    <p class="hint-text inline-hint">Drag on the canvas to define a selection. While a selection exists, paint/fill/gradient/shape ops only affect inside it.</p>
+  </section>
+
+  <section class="tool-group" data-tool="lasso">
+    <span class="tool-label">Lasso</span>
+    <button id="select-deselect-lasso" class="primary" disabled>Deselect (Esc)</button>
+    <p class="hint-text inline-hint">Drag freehand around a region. Release to close the selection.</p>
+  </section>
+
+  <section class="tool-group" data-tool="magic-wand">
+    <span class="tool-label">Magic Wand</span>
+    <label class="inline">Tolerance <span id="wand-tol-val">30</span></label>
+    <input type="range" id="wand-tol" min="0" max="100" value="30" disabled style="width:100px;">
+    <span class="separator"></span>
+    <button id="select-deselect-wand" class="primary" disabled>Deselect (Esc)</button>
+    <p class="hint-text inline-hint">Click on a color to select all similar pixels in the active image layer.</p>
+  </section>
+
+  <section class="tool-group" data-tool="shape">
+    <span class="tool-label">Shape</span>
+    <div class="seg">
+      <button class="shape-mode-btn active" data-shape-mode="line" title="Line">╱</button>
+      <button class="shape-mode-btn" data-shape-mode="rect" title="Rectangle">▭</button>
+      <button class="shape-mode-btn" data-shape-mode="ellipse" title="Ellipse">◯</button>
+    </div>
+    <span class="separator"></span>
+    <label class="inline">Width <span id="shape-width-val">8</span>px</label>
+    <input type="range" id="shape-width" min="1" max="200" value="8" disabled style="width:100px;">
+    <span class="separator"></span>
+    <label class="toggle-inline" style="font-size:12px;">
+      <input type="checkbox" id="shape-fill" disabled> Fill (uses FG color)
+    </label>
+    <p class="hint-text inline-hint">Drag on the active <b>image layer</b> to draw with the foreground color. Hold Shift to constrain (square/circle).</p>
+  </section>
+
+  <section class="tool-group" data-tool="export">
+    <span class="tool-label">Export</span>
+    <label class="inline">Format</label>
+    <select id="export-format">
+      <option value="image/png">PNG</option>
+      <option value="image/jpeg">JPEG</option>
+      <option value="image/webp">WebP</option>
+    </select>
+    <label class="inline" id="quality-row">Quality <span id="quality-val">90</span>%</label>
+    <input type="range" id="export-quality" min="1" max="100" value="90" style="width:120px;">
+    <span class="separator"></span>
+    <button id="export-btn" class="primary" disabled>Download</button>
+  </section>
+</div>
+
+<main>
+  <aside id="toolbox" class="toolbox-grid">
+    <!-- Row 1: Marquee | Move -->
+    <button class="tool-btn-vert" data-tool="marquee" title="Marquee Select (M) — Rectangle / Ellipse">
+      <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" stroke-dasharray="3 3"/></svg>
+    </button>
+    <button class="tool-btn-vert active" data-tool="move" title="Move (V)">
+      <svg viewBox="0 0 24 24"><path d="M12 2v20M2 12h20M12 2l-3 3M12 2l3 3M12 22l-3-3M12 22l3-3M2 12l3-3M2 12l3 3M22 12l-3-3M22 12l-3 3"/></svg>
+    </button>
+
+    <!-- Row 2: Lasso | Magic Wand -->
+    <button class="tool-btn-vert" data-tool="lasso" title="Lasso Select — freehand (L)">
+      <svg viewBox="0 0 24 24"><path d="M5 8c0-3 4-5 8-5s8 2 8 5-4 5-8 5c-3 0-5 .8-5 3 0 2 2 3 4 3M9 19c0 1-1 2-2 2s-2-1-2-2 1-2 2-2"/></svg>
+    </button>
+    <button class="tool-btn-vert" data-tool="magic-wand" title="Magic Wand — select by color (W)">
+      <svg viewBox="0 0 24 24"><path d="M3 21l11-11M14 6l1.5 1.5L17 6l-1.5-1.5zM18 9l1 1 1-1-1-1zM21 13l1 1 1-1-1-1zM5 4l1 1 1-1-1-1z"/></svg>
+    </button>
+
+    <!-- Row 3: Crop | Slice -->
+    <button class="tool-btn-vert" data-tool="crop" title="Crop (C)">
+      <svg viewBox="0 0 24 24"><path d="M6 2v3M6 19V8m0 11h11m0 0V8m0 11h3M19 8H8M2 6h3"/></svg>
+    </button>
+    <button class="tool-btn-vert" data-tool="slice" title="Slice — define rectangular export regions (K)">
+      <svg viewBox="0 0 24 24"><path d="M4 12h16M4 6h7M13 6h7M4 18h7M13 18h7"/></svg>
+    </button>
+
+    <!-- Row 4: Healing Brush | Brush, Pencil -->
+    <button class="tool-btn-vert" data-tool="healing" title="Healing Brush — Alt-click to sample, drag to repair (Q)">
+      <svg viewBox="0 0 24 24"><path d="M9 3l-6 6 12 12 6-6zM9 9l6 6"/></svg>
+    </button>
+    <button class="tool-btn-vert" data-tool="erase" data-paint-mode="brush" title="Brush, Pencil (B)">
+      <svg viewBox="0 0 24 24"><path d="M3 21l9-9M21 3l-9 9 5 5 4-4z"/></svg>
+    </button>
+
+    <!-- Row 5: Clone Stamp | History Brush -->
+    <button class="tool-btn-vert" data-tool="clone" title="Clone Stamp — Alt-click to sample, drag to paint (S)">
+      <svg viewBox="0 0 24 24"><path d="M8 21h8M9 21V11M15 21V11M7 11h10V8l-2-2h-6l-2 2zM10 6V3h4v3"/></svg>
+    </button>
+    <button class="tool-btn-vert" data-tool="history-brush" title="History Brush — paint from a history snapshot (Y)">
+      <svg viewBox="0 0 24 24"><path d="M3 21l9-9M21 3l-9 9 5 5 4-4z"/><path d="M14 3a4 4 0 0 1 0 8h-2"/></svg>
+    </button>
+
+    <!-- Row 6: Eraser | Paint Bucket / Gradient -->
+    <button class="tool-btn-vert" data-tool="erase" data-paint-mode="erase" title="Eraser (E)">
+      <svg viewBox="0 0 24 24"><path d="M21 21H8L3 16l11-11 7 7-9 9"/></svg>
+    </button>
+    <button class="tool-btn-vert" data-tool="erase" data-paint-mode="fill" title="Paint Bucket / Gradient (G) — switch via Brush sub-toolbar">
+      <svg viewBox="0 0 24 24"><path d="M3 12l9-9 9 9-9 9zM21 14a2 2 0 1 1-4 0c0-2 2-4 2-4s2 2 2 4z"/></svg>
+    </button>
+
+    <!-- Row 7: Blur/Sharpen/Smudge | Dodge/Burn/Sponge -->
+    <button class="tool-btn-vert" data-tool="blur" title="Blur / Sharpen brush (J)">
+      <svg viewBox="0 0 24 24"><path d="M12 3c-4 6-6 9-6 12a6 6 0 0 0 12 0c0-3-2-6-6-12z"/></svg>
+    </button>
+    <button class="tool-btn-vert" data-tool="dodge" title="Dodge / Burn / Sponge (O)">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>
+    </button>
+
+    <!-- Row 8: Path Selection | Text -->
+    <button class="tool-btn-vert" data-tool="path-select" title="Path Selection — drag anchors of an existing path (A)">
+      <svg viewBox="0 0 24 24"><path d="M5 3l9 18 2-7 7-2z"/></svg>
+    </button>
+    <button class="tool-btn-vert" data-tool="text" title="Text (T)">
+      <svg viewBox="0 0 24 24"><path d="M5 5V3h14v2M12 3v18M9 21h6"/></svg>
+    </button>
+
+    <!-- Row 9: Pen | Shape -->
+    <button class="tool-btn-vert" data-tool="pen" title="Pen — click to add anchors (P), Enter to commit, Esc to cancel">
+      <svg viewBox="0 0 24 24"><path d="M12 19l-3 3-3-3 9-9 6-6 3 3-6 6zM12 19l-3-3"/></svg>
+    </button>
+    <button class="tool-btn-vert" data-tool="shape" title="Shape Tools (Line / Rect / Ellipse) (U)">
+      <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18"/></svg>
+    </button>
+
+    <!-- Row 10: Notes | Color Picker -->
+    <button class="tool-btn-vert" data-tool="notes" title="Notes — sticky annotations on the canvas (N)">
+      <svg viewBox="0 0 24 24"><path d="M14 3H5v18h14V8zM14 3v5h5"/></svg>
+    </button>
+    <button class="tool-btn-vert" data-tool="erase" data-paint-mode="picker" title="Color Picker (I) — Sampler/Measure not implemented">
+      <svg viewBox="0 0 24 24"><path d="M21 3l-2-2-7 7-2-2-3 3 2 2-7 7v3h3l7-7 2 2 3-3-2-2z"/></svg>
+    </button>
+
+    <!-- Row 11: Hand | Zoom -->
+    <button class="tool-btn-vert" data-tool="hand" title="Hand Tool — drag to pan (H)">
+      <svg viewBox="0 0 24 24"><path d="M7 11V5a2 2 0 0 1 4 0v6m0-3a2 2 0 0 1 4 0v3m0-2a2 2 0 0 1 4 0v6a7 7 0 0 1-7 7H8l-5-7 2-2 3 2V8a2 2 0 0 1 4 0v3"/></svg>
+    </button>
+    <button class="tool-btn-vert" data-tool-stub="zoom-tool" title="Zoom — use +/− buttons or scroll-wheel; Cmd/Ctrl+0 to fit">
+      <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-5-5M8 11h6M11 8v6"/></svg>
+    </button>
+
+    <!-- Foreground/Background color swatch -->
+    <div class="fgbg-swatch" title="Foreground / Background color">
+      <input type="color" id="fg-swatch" value="#000000" class="fg" title="Foreground color (used by Brush, Fill)">
+      <input type="color" id="bg-swatch" value="#ffffff" class="bg" title="Background color">
+      <button class="fgbg-swap" id="fgbg-swap" title="Swap colors (X)">⇄</button>
+      <button class="fgbg-default" id="fgbg-default" title="Default colors black/white (D)">▦</button>
+    </div>
+
+    <!-- Extras: tools that aren't in the Photoshop toolbar but the editor needs -->
+    <span class="toolbox-extras-label">EXTRAS</span>
+    <button class="tool-btn-vert" data-tool="resize" title="Resize image (R)">
+      <svg viewBox="0 0 24 24"><path d="M21 21V3H3v18zM21 3l-7 7M3 21l7-7M14 3h-4M21 14v-4M3 10v-4M10 21h4"/></svg>
+    </button>
+    <button class="tool-btn-vert" data-tool="rotate" title="Rotate / Flip (F)">
+      <svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.6-6.3L22 8M22 3v5h-5"/></svg>
+    </button>
+    <span></span>
+    <button class="tool-btn-vert" data-tool="export" title="Export (Cmd/Ctrl+E)">
+      <svg viewBox="0 0 24 24"><path d="M12 3v13m-5-5l5 5 5-5M4 21h16M4 21v-3M20 21v-3"/></svg>
+    </button>
+  </aside>
+
+  <section id="canvas-area">
+    <label id="dropzone" class="dropzone" for="file-input">
+      <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+      <p><strong>Drop an image here</strong> or click to choose</p>
+      <p class="hint">PNG, JPG, WebP, GIF — processed locally in your browser</p>
+      <button id="pick-btn" hidden></button>
+      <input type="file" id="file-input" accept="image/*" hidden>
+    </label>
+    <div id="stage" class="hidden">
+      <div id="ruler-corner" class="ruler"></div>
+      <canvas id="ruler-h" class="ruler ruler-h"></canvas>
+      <canvas id="ruler-v" class="ruler ruler-v"></canvas>
+      <div id="canvas-wrap">
+        <canvas id="preview"></canvas>
+        <canvas id="selection-overlay"></canvas>
+        <canvas id="slices-overlay"></canvas>
+        <canvas id="pen-overlay"></canvas>
+        <div id="notes-overlay"></div>
+        <div id="guides-overlay"></div>
+        <div id="brush-cursor" class="hidden"></div>
+        <div id="picker-loupe" class="hidden">
+          <canvas id="picker-loupe-canvas" width="140" height="140"></canvas>
+          <div class="picker-loupe-info">
+            <span class="picker-swatch"></span>
+            <span class="picker-hex">#000000</span>
+          </div>
+        </div>
+        <div id="crop-overlay" class="hidden">
+          <div class="crop-box" id="crop-box">
+            <div class="handle nw" data-dir="nw"></div>
+            <div class="handle n"  data-dir="n"></div>
+            <div class="handle ne" data-dir="ne"></div>
+            <div class="handle e"  data-dir="e"></div>
+            <div class="handle se" data-dir="se"></div>
+            <div class="handle s"  data-dir="s"></div>
+            <div class="handle sw" data-dir="sw"></div>
+            <div class="handle w"  data-dir="w"></div>
+          </div>
+        </div>
+      </div>
+      <div id="status-bar">
+        <div class="status-left">
+          <span id="dimensions">—</span>
+          <span class="status-sep">•</span>
+          <span id="filesize">—</span>
+        </div>
+        <div class="status-center">
+          <span id="tool-hint">Move tool — drag the active layer (V)</span>
+        </div>
+        <div id="zoom-controls">
+          <button id="toggle-rulers" title="Toggle rulers &amp; guides (Cmd/Ctrl+;)">⌗</button>
+          <button id="clear-guides" title="Clear all guides">⌫</button>
+          <span class="status-sep">•</span>
+          <button id="zoom-out" title="Zoom out">−</button>
+          <button id="zoom-fit" title="Fit to screen">Fit</button>
+          <span id="zoom-label">Fit</span>
+          <button id="zoom-in" title="Zoom in">+</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div id="right-panel-resizer" title="Drag to resize"></div>
+  <aside id="right-panel">
+    <section class="panel" data-panel="properties">
+      <header class="panel-header" data-toggle><span class="panel-title">Properties</span></header>
+      <div class="panel-body">
+        <div class="panel-section adj-section">
+          <h3 class="panel-section-title">Light</h3>
+          <div class="panel-row stacked">
+            <label class="inline"><span>Exposure</span><span id="adj-exposure-val">0.00</span></label>
+            <input type="range" class="adj-slider" id="adj-exposure" min="-500" max="500" value="0" step="1" disabled title="Double-click to reset">
+          </div>
+          <div class="panel-row stacked">
+            <label class="inline"><span>Contrast</span><span id="adj-contrast-val">0</span></label>
+            <input type="range" class="adj-slider" id="adj-contrast" min="-100" max="100" value="0" disabled title="Double-click to reset">
+          </div>
+          <div class="panel-row stacked">
+            <label class="inline"><span>Highlights</span><span id="adj-highlights-val">0</span></label>
+            <input type="range" class="adj-slider" id="adj-highlights" min="-100" max="100" value="0" disabled title="Double-click to reset">
+          </div>
+          <div class="panel-row stacked">
+            <label class="inline"><span>Shadows</span><span id="adj-shadows-val">0</span></label>
+            <input type="range" class="adj-slider" id="adj-shadows" min="-100" max="100" value="0" disabled title="Double-click to reset">
+          </div>
+          <div class="panel-row stacked">
+            <label class="inline"><span>Whites</span><span id="adj-whites-val">0</span></label>
+            <input type="range" class="adj-slider" id="adj-whites" min="-100" max="100" value="0" disabled title="Double-click to reset">
+          </div>
+          <div class="panel-row stacked">
+            <label class="inline"><span>Blacks</span><span id="adj-blacks-val">0</span></label>
+            <input type="range" class="adj-slider" id="adj-blacks" min="-100" max="100" value="0" disabled title="Double-click to reset">
+          </div>
+        </div>
+        <div class="panel-section adj-section">
+          <h3 class="panel-section-title">Color</h3>
+          <div class="panel-row stacked">
+            <label class="inline"><span>Temperature</span><span id="adj-temp-val">0</span></label>
+            <input type="range" class="adj-slider" id="adj-temp" min="-100" max="100" value="0" disabled title="Double-click to reset">
+          </div>
+          <div class="panel-row stacked">
+            <label class="inline"><span>Tint</span><span id="adj-tint-val">0</span></label>
+            <input type="range" class="adj-slider" id="adj-tint" min="-100" max="100" value="0" disabled title="Double-click to reset">
+          </div>
+          <div class="panel-row stacked">
+            <label class="inline"><span>Vibrance</span><span id="adj-vibrance-val">0</span></label>
+            <input type="range" class="adj-slider" id="adj-vibrance" min="-100" max="100" value="0" disabled title="Double-click to reset">
+          </div>
+          <div class="panel-row stacked">
+            <label class="inline"><span>Saturation</span><span id="adj-saturation-val">0</span></label>
+            <input type="range" class="adj-slider" id="adj-saturation" min="-100" max="100" value="0" disabled title="Double-click to reset">
+          </div>
+        </div>
+        <div class="panel-section adj-section">
+          <h3 class="panel-section-title">Effects</h3>
+          <div class="panel-row stacked">
+            <label class="inline"><span>Clarity</span><span id="adj-clarity-val">0</span></label>
+            <input type="range" class="adj-slider" id="adj-clarity" min="-100" max="100" value="0" disabled title="Double-click to reset">
+          </div>
+          <div class="panel-row stacked">
+            <label class="inline"><span>Dehaze</span><span id="adj-dehaze-val">0</span></label>
+            <input type="range" class="adj-slider" id="adj-dehaze" min="-100" max="100" value="0" disabled title="Double-click to reset">
+          </div>
+          <div class="panel-row stacked">
+            <label class="inline"><span>Sharpen</span><span id="adj-sharpen-val">0</span></label>
+            <input type="range" class="adj-slider" id="adj-sharpen" min="0" max="100" value="0" disabled title="Double-click to reset">
+          </div>
+        </div>
+        <div class="panel-section">
+          <div class="panel-row">
+            <button id="adj-auto" disabled title="Auto white balance + tone">Auto</button>
+            <button id="adj-reset" disabled>Reset</button>
+            <button id="adj-apply" class="primary" disabled>Apply</button>
+          </div>
+        </div>
+
+        <div class="panel-section">
+          <h3 class="panel-section-title">Filters</h3>
+          <div class="panel-row">
+            <button class="filter-btn" data-filter="blur" disabled title="Apply Gaussian blur">Blur</button>
+            <button class="filter-btn" data-filter="sharpen" disabled title="3×3 sharpen kernel">Sharpen</button>
+          </div>
+          <div class="panel-row">
+            <button class="filter-btn" data-filter="sepia" disabled title="Sepia tone">Sepia</button>
+            <button class="filter-btn" data-filter="invert" disabled title="Invert colors">Invert</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" data-panel="history">
+      <header class="panel-header" data-toggle><span class="panel-title">History</span></header>
+      <div class="panel-body">
+        <div id="history-list" class="history-empty">Open an image to start editing.</div>
+      </div>
+    </section>
+
+    <section class="panel" data-panel="layers">
+      <header class="panel-header" data-toggle>
+        <span class="panel-title">Layers</span>
+        <div class="panel-header-icons" onclick="event.stopPropagation()">
+          <button class="ph-icon" id="add-image-layer-hdr" title="Add image layer" onclick="document.getElementById('add-image-layer').click()">
+            <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+          </button>
+          <button class="ph-icon" id="add-fill-layer-hdr" title="Add fill layer" onclick="document.getElementById('add-fill-layer').click()">
+            <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/></svg>
+          </button>
+          <button class="ph-icon" id="add-text-layer-hdr" title="Add text layer" onclick="document.getElementById('add-text-layer').click()">
+            <svg viewBox="0 0 24 24"><path d="M5 5V3h14v2M12 3v18M9 21h6"/></svg>
+          </button>
+          <button class="ph-icon" id="layer-delete-hdr" title="Delete layer" onclick="document.getElementById('layer-delete').click()">
+            <svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>
+          </button>
+        </div>
+      </header>
+      <div class="panel-body">
+        <div class="layers-blend-row">
+          <select id="layer-blend-mode" title="Blend mode">
+            <option value="normal">Normal</option>
+            <option value="multiply">Multiply</option>
+            <option value="screen">Screen</option>
+            <option value="overlay">Overlay</option>
+            <option value="soft-light">Soft Light</option>
+            <option value="hard-light">Hard Light</option>
+            <option value="difference">Difference</option>
+            <option value="exclusion">Exclusion</option>
+          </select>
+          <div class="layers-opacity-field" title="Layer opacity">
+            <input type="number" id="layer-opacity-num" min="0" max="100" value="100">
+            <span>%</span>
+          </div>
+        </div>
+        <div class="add-layer-row">
+          <button id="add-image-layer" disabled title="Add image as new layer">+ Image</button>
+          <button id="add-fill-layer" disabled title="Add solid color fill below">+ Fill</button>
+          <button id="add-text-layer" disabled title="Add a text layer">+ Text</button>
+        </div>
+        <input type="file" id="add-image-input" accept="image/*" hidden>
+        <div id="layers-list"></div>
+        <div id="layer-controls" class="hidden">
+          <div class="panel-row stacked">
+            <label class="inline"><span>Opacity</span><span id="layer-opacity-val">100</span></label>
+            <input type="range" id="layer-opacity" min="0" max="100" value="100">
+          </div>
+          <div id="layer-fill-row" class="panel-row hidden">
+            <label class="inline"><span>Fill color</span></label>
+            <input type="color" id="layer-fill-color" value="#ffffff">
+          </div>
+          <div class="panel-row">
+            <button id="layer-up" disabled title="Move up">↑</button>
+            <button id="layer-down" disabled title="Move down">↓</button>
+            <button id="layer-delete" disabled title="Delete">✕</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </aside>
+</main>
+
+<script>
+  // Wire toolbox vertical buttons to existing nav-btn behavior.
+  // app.js queries `.nav-btn[data-tool]` — give the new buttons that class too.
+  document.querySelectorAll('.tool-btn-vert').forEach(b => b.classList.add('nav-btn'));
+
+  // Collapsible right-side panel headers (click to expand/collapse).
+  document.querySelectorAll('.panel-header[data-toggle]').forEach(h => {
+    h.addEventListener('click', () => {
+      h.parentElement.classList.toggle('collapsed');
+    });
+  });
+
+  // Status-bar tool hint — updates whenever the active tool changes.
+  const toolHints = {
+    move:   'Move tool — drag the active layer (V)',
+    crop:   'Crop tool — drag a region to crop (C)',
+    resize: 'Resize tool — set new W×H, then Apply (R)',
+    rotate: 'Rotate / Flip tool — quick 90° turns or fine angle (F)',
+    erase:  'Brush / Eraser — pick a mode, drag on the image (B)',
+    text:   'Text tool — set content + style, then Add Text (T)',
+    export: 'Export — choose format and download (Cmd/Ctrl+E)',
+    hand:   'Hand tool — drag to pan the canvas (H)',
+    shape:  'Shape tool — pick Line/Rect/Ellipse, then drag on the active image layer (U)',
+    marquee: 'Marquee select — drag to define a rectangular or elliptical selection (M)',
+    lasso:   'Lasso select — drag freehand around a region (L)',
+    'magic-wand': 'Magic Wand — click on a color to select similar pixels (W)',
+    blur:    'Blur / Sharpen brush — drag to apply within a circular radius (J)',
+    dodge:   'Dodge / Burn / Sponge — drag to lighten, darken, or desaturate (O)',
+    clone:   'Clone Stamp — Alt-click to set source, then drag to paint sampled pixels (S)',
+    'history-brush': 'History Brush — pick a snapshot, drag to paint pixels back from it (Y)',
+    slice:   'Slice — drag to define rectangular export regions (K)',
+    notes:   'Notes — click to add a sticky annotation (N)',
+    healing: 'Healing Brush — Alt-click to sample texture, drag to paint it color-matched to surroundings (Q)',
+    pen:     'Pen — click to add anchors, Enter to stroke, Esc to cancel (P)',
+    'path-select': 'Path Selection — drag anchors of the active pen path (A)',
+  };
+  const toolHintEl = document.getElementById('tool-hint');
+  function updateToolHint() {
+    const active = document.querySelector('.tool-btn-vert.active')?.dataset.tool;
+    if (active) document.body.dataset.activeTool = active;
+    if (toolHintEl && active && toolHints[active]) toolHintEl.textContent = toolHints[active];
+  }
+  document.querySelectorAll('.tool-btn-vert').forEach(b => {
+    b.addEventListener('click', () => setTimeout(updateToolHint, 0));
+  });
+  // Initial sync after DOM ready
+  setTimeout(updateToolHint, 0);
+
+  // Menu bar — actions dispatch to existing buttons / handlers.
+  const menuActions = {
+    'new':            () => document.getElementById('new-btn').click(),
+    'open':           () => document.getElementById('open-project-btn').click(),
+    'save':           () => document.getElementById('save-project-btn').click(),
+    'export':         () => document.querySelector('.tool-btn-vert[data-tool="export"]').click(),
+    'reset':          () => document.getElementById('reset-btn').click(),
+    'undo':           () => document.getElementById('undo-btn').click(),
+    'free-transform': () => document.querySelector('.tool-btn-vert[data-tool="move"]').click(),
+    'image-size':     () => document.querySelector('.tool-btn-vert[data-tool="resize"]').click(),
+    'crop':           () => document.querySelector('.tool-btn-vert[data-tool="crop"]').click(),
+    'rot-right':      () => { document.querySelector('.tool-btn-vert[data-tool="rotate"]').click(); setTimeout(() => document.getElementById('rot-right')?.click(), 50); },
+    'rot-left':       () => { document.querySelector('.tool-btn-vert[data-tool="rotate"]').click(); setTimeout(() => document.getElementById('rot-left')?.click(), 50); },
+    'flip-h':         () => { document.querySelector('.tool-btn-vert[data-tool="rotate"]').click(); setTimeout(() => document.getElementById('flip-h')?.click(), 50); },
+    'flip-v':         () => { document.querySelector('.tool-btn-vert[data-tool="rotate"]').click(); setTimeout(() => document.getElementById('flip-v')?.click(), 50); },
+    'adj-focus':      () => document.getElementById('adj-exposure')?.focus(),
+    'adj-auto':       () => document.getElementById('adj-auto')?.click(),
+    'add-image-layer':() => document.getElementById('add-image-layer').click(),
+    'add-fill-layer': () => document.getElementById('add-fill-layer').click(),
+    'add-text-layer': () => document.getElementById('add-text-layer').click(),
+    'delete-layer':   () => document.getElementById('layer-delete').click(),
+    'lock-layer':     () => document.querySelector('.layer-item.active .layer-lock')?.click(),
+    'select-all':     () => {
+      // Switch to marquee, then drag a virtual selection covering the whole canvas
+      const c = document.getElementById('preview');
+      if (!c.width) return;
+      document.querySelector('.tool-btn-vert[data-tool="marquee"]').click();
+      const r = c.getBoundingClientRect();
+      c.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 999, clientX: r.left, clientY: r.top }));
+      c.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 999, clientX: r.right, clientY: r.bottom }));
+      c.dispatchEvent(new PointerEvent('pointerup',   { bubbles: true, pointerId: 999, clientX: r.right, clientY: r.bottom }));
+    },
+    'select-deselect':() => window.__deselectAll && window.__deselectAll(),
+    'filter-blur':    () => document.querySelector('.filter-btn[data-filter="blur"]')?.click(),
+    'filter-sharpen': () => document.querySelector('.filter-btn[data-filter="sharpen"]')?.click(),
+    'filter-sepia':   () => document.querySelector('.filter-btn[data-filter="sepia"]')?.click(),
+    'filter-invert':  () => document.querySelector('.filter-btn[data-filter="invert"]')?.click(),
+    'zoom-in':        () => document.getElementById('zoom-in').click(),
+    'zoom-out':       () => document.getElementById('zoom-out').click(),
+    'zoom-fit':       () => document.getElementById('zoom-fit').click(),
+    'toggle-rulers':  () => document.getElementById('toggle-rulers').click(),
+    'clear-guides':   () => document.getElementById('clear-guides').click(),
+    'panel-properties': () => document.querySelector('.panel[data-panel="properties"] .panel-header')?.click(),
+    'panel-history':  () => document.querySelector('.panel[data-panel="history"] .panel-header')?.click(),
+    'panel-layers':   () => document.querySelector('.panel[data-panel="layers"] .panel-header')?.click(),
+    'about':          () => alert('Image Editor — built with vanilla HTML/CSS/JS.\nAll processing runs locally in your browser.\n\nKeyboard shortcuts: hover any tool button to see its key.'),
+  };
+
+  function closeAllMenus() {
+    document.querySelectorAll('.menu.open').forEach(m => m.classList.remove('open'));
+  }
+  document.querySelectorAll('.menu .menu-name').forEach(name => {
+    name.addEventListener('click', (e) => {
+      const menu = name.closest('.menu');
+      const wasOpen = menu.classList.contains('open');
+      closeAllMenus();
+      if (!wasOpen) menu.classList.add('open');
+      e.stopPropagation();
+    });
+    name.addEventListener('mouseenter', () => {
+      // If any menu is already open, hovering switches to this one (Photoshop behavior).
+      if (document.querySelector('.menu.open')) {
+        closeAllMenus();
+        name.closest('.menu').classList.add('open');
+      }
+    });
+  });
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('.menu')) closeAllMenus();
+  });
+  document.querySelectorAll('.menu-dropdown li[data-action]').forEach(li => {
+    li.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const fn = menuActions[li.dataset.action];
+      closeAllMenus();
+      if (fn) try { fn(); } catch (err) { console.error('Menu action failed:', li.dataset.action, err); }
+    });
+  });
+  // Submenu items (data-submenu) shouldn't close the parent menu when hovered
+  document.querySelectorAll('.menu-dropdown li[data-submenu]').forEach(li => {
+    li.addEventListener('click', (e) => e.stopPropagation());
+  });
+  // Esc closes any open menu (in addition to the existing pen/select cancel)
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && document.querySelector('.menu.open')) {
+      e.stopImmediatePropagation();
+      closeAllMenus();
+    }
+  }, true);
+
+  // Stub buttons (Photoshop slots we don't implement) — show a hint, don't switch tools.
+  document.querySelectorAll('.tool-btn-vert[data-tool-stub]').forEach(b => {
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const name = b.title || 'Tool';
+      if (toolHintEl) toolHintEl.textContent = name;
+    });
+  });
+
+  // Paint-mode shortcut buttons: clicking switches to the Brush/Eraser tool AND
+  // selects the requested mode (brush, erase, fill, picker) in the sub-toolbar.
+  document.querySelectorAll('.tool-btn-vert[data-paint-mode]').forEach(b => {
+    b.addEventListener('click', () => {
+      const mode = b.dataset.paintMode;
+      // tool switch happens via the existing data-tool="erase" handler; defer until after
+      setTimeout(() => {
+        document.querySelector(`.mode-btn[data-mode="${mode}"]`)?.click();
+      }, 0);
+    });
+  });
+
+  // Foreground/Background color swatch — sync FG ↔ existing #brush-color.
+  // NOTE: don't redeclare `brushColor` — app.js has its own top-level const with that name,
+  // and classic scripts share one lexical scope (a duplicate `const` would silently abort app.js).
+  const fgSwatch = document.getElementById('fg-swatch');
+  const bgSwatch = document.getElementById('bg-swatch');
+  const brushColorInput = document.getElementById('brush-color');
+  if (fgSwatch && brushColorInput) {
+    fgSwatch.value = brushColorInput.value;
+    fgSwatch.addEventListener('input', () => {
+      brushColorInput.value = fgSwatch.value;
+      brushColorInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    brushColorInput.addEventListener('input', () => { fgSwatch.value = brushColorInput.value; });
+  }
+  document.getElementById('fgbg-swap')?.addEventListener('click', () => {
+    const fg = fgSwatch.value, bg = bgSwatch.value;
+    fgSwatch.value = bg; bgSwatch.value = fg;
+    fgSwatch.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  document.getElementById('fgbg-default')?.addEventListener('click', () => {
+    fgSwatch.value = '#000000'; bgSwatch.value = '#ffffff';
+    fgSwatch.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+
+  // Keyboard shortcuts. Skip when typing in an input/textarea so we don't
+  // hijack typing in Text content / number fields.
+  const SHORTCUTS = { v:'move', c:'crop', r:'resize', f:'rotate', b:'erase', t:'text', e:'erase', i:'erase', g:'erase', h:'hand', u:'shape', m:'marquee', l:'lasso', w:'magic-wand', j:'blur', o:'dodge', s:'clone', y:'history-brush', k:'slice', n:'notes', q:'healing', p:'pen', a:'path-select' };
+  const PAINT_SHORTCUTS = { e: 'erase', b: 'brush', i: 'picker', g: 'fill' };  // when on erase tool
+  document.addEventListener('keydown', (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const tag = (e.target.tagName || '').toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+    const k = e.key.toLowerCase();
+    if (k === 'x') {
+      e.preventDefault();
+      document.getElementById('fgbg-swap')?.click();
+      return;
+    }
+    if (k === 'd') {
+      e.preventDefault();
+      document.getElementById('fgbg-default')?.click();
+      return;
+    }
+    if (SHORTCUTS[k]) {
+      e.preventDefault();
+      document.querySelector(`.tool-btn-vert[data-tool="${SHORTCUTS[k]}"]`)?.click();
+      // If the shortcut also implies a paint mode (E/B/I/G), set it after the tool switch.
+      if (PAINT_SHORTCUTS[k]) setTimeout(() => {
+        document.querySelector(`.mode-btn[data-mode="${PAINT_SHORTCUTS[k]}"]`)?.click();
+      }, 0);
+    } else if (k === '[' || k === ']') {
+      // Brush size −/+
+      const slider = document.getElementById('brush-size');
+      if (!slider || slider.disabled) return;
+      e.preventDefault();
+      const delta = (k === ']') ? +5 : -5;
+      slider.value = Math.max(+slider.min, Math.min(+slider.max, +slider.value + delta));
+      slider.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+  });
+  // Cmd/Ctrl+E → export tab
+  document.addEventListener('keydown', (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'e') {
+      e.preventDefault();
+      document.querySelector('.tool-btn-vert[data-tool="export"]')?.click();
+    }
+  });
+  // Cmd/Ctrl+0 → fit to screen
+  document.addEventListener('keydown', (e) => {
+    if ((e.metaKey || e.ctrlKey) && (e.key === '0' || e.code === 'Digit0')) {
+      e.preventDefault();
+      document.getElementById('zoom-fit')?.click();
+    }
+  });
+  // Cmd/Ctrl+; → toggle rulers & guides
+  document.addEventListener('keydown', (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key === ';') {
+      e.preventDefault();
+      document.getElementById('toggle-rulers')?.click();
+    }
+  });
+  // Esc or Cmd/Ctrl+D → deselect (also cancels active pen path on Esc)
+  document.addEventListener('keydown', (e) => {
+    const tag = (e.target.tagName || '').toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+    if (e.key === 'Escape') {
+      if (window.__cancelPenPath && window.__cancelPenPath()) { e.preventDefault(); return; }
+      if (window.__deselectAll) { e.preventDefault(); window.__deselectAll(); }
+    }
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'd') {
+      if (window.__deselectAll) { e.preventDefault(); window.__deselectAll(); }
+    }
+    if (e.key === 'Enter') {
+      if (window.__commitPenPath && window.__commitPenPath()) e.preventDefault();
+    }
+  });
+
+  // ---- Pan tool (Space + drag) — works regardless of active tool ----
+  const wrap = document.getElementById('canvas-wrap');
+  let panActive = false, panStart = null;
+  document.addEventListener('keydown', (e) => {
+    if (e.code !== 'Space' || e.repeat) return;
+    const tag = (e.target.tagName || '').toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+    e.preventDefault();
+    document.body.classList.add('panning');
+    window.__spaceDown = true;
+  });
+  document.addEventListener('keyup', (e) => {
+    if (e.code !== 'Space') return;
+    document.body.classList.remove('panning', 'panning-active');
+    window.__spaceDown = false;
+    panActive = false;
+  });
+  // Capture phase so this beats canvas's own pointerdown (brush, move, etc.)
+  wrap.addEventListener('pointerdown', (e) => {
+    const handToolActive = document.querySelector('.tool-btn-vert.active')?.dataset.tool === 'hand';
+    if (!window.__spaceDown && !handToolActive) return;
+    panActive = true;
+    panStart = { x: e.clientX, y: e.clientY, sl: wrap.scrollLeft, st: wrap.scrollTop };
+    wrap.setPointerCapture(e.pointerId);
+    document.body.classList.add('panning-active');
+    e.stopPropagation(); e.preventDefault();
+  }, true);
+  wrap.addEventListener('pointermove', (e) => {
+    if (!panActive) return;
+    wrap.scrollLeft = panStart.sl - (e.clientX - panStart.x);
+    wrap.scrollTop  = panStart.st - (e.clientY - panStart.y);
+  }, true);
+  ['pointerup', 'pointercancel'].forEach(ev =>
+    wrap.addEventListener(ev, () => {
+      if (!panActive) return;
+      panActive = false;
+      document.body.classList.remove('panning-active');
+    }, true)
+  );
+
+  // ---- Sync layers-blend-row opacity field ↔ #layer-opacity slider ----
+  const layerOpacitySlider = document.getElementById('layer-opacity');
+  const layerOpacityNum    = document.getElementById('layer-opacity-num');
+  if (layerOpacitySlider && layerOpacityNum) {
+    layerOpacitySlider.addEventListener('input', () => { layerOpacityNum.value = layerOpacitySlider.value; });
+    layerOpacityNum.addEventListener('input', () => {
+      const v = Math.max(0, Math.min(100, +layerOpacityNum.value || 100));
+      layerOpacitySlider.value = v;
+      layerOpacitySlider.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  }
+
+  // ---- Resizable right panel (drag the handle on its left edge) ----
+  const RP_KEY = 'editor.rightPanelWidth';
+  const rightPanel = document.getElementById('right-panel');
+  const resizer = document.getElementById('right-panel-resizer');
+  const savedW = parseInt(localStorage.getItem(RP_KEY) || '', 10);
+  if (savedW && savedW >= 200 && savedW <= 600) rightPanel.style.width = savedW + 'px';
+  let dragging = false;
+  resizer.addEventListener('pointerdown', (e) => {
+    dragging = true;
+    resizer.setPointerCapture(e.pointerId);
+    document.body.style.cursor = 'ew-resize';
+    document.body.style.userSelect = 'none';
+  });
+  resizer.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    // Width = distance from right edge of viewport to current pointer X.
+    const w = Math.max(200, Math.min(600, window.innerWidth - e.clientX));
+    rightPanel.style.width = w + 'px';
+  });
+  ['pointerup', 'pointercancel'].forEach(ev =>
+    resizer.addEventListener(ev, () => {
+      if (!dragging) return;
+      dragging = false;
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+      localStorage.setItem(RP_KEY, parseInt(rightPanel.style.width, 10));
+    })
+  );
+</script>
+<script src="app.js?v=13"></script>
+</body>
+</html>

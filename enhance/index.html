@@ -1,0 +1,1281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Image Upscaler</title>
+<script src="../theme.js"></script>
+<link rel="stylesheet" href="../common.css?v=2">
+<!-- AI libraries are loaded inside a Web Worker (see WORKER_SRC in script below)
+     so the main thread never blocks during inference. -->
+
+<style>
+  html, body { height: 100vh; height: 100dvh; overflow: hidden; }
+  body.app-shell .drop, body.app-shell .actions-bar, body.app-shell .global-status { flex-shrink: 0; }
+  body.app-shell .file-list-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-shrink: 0; }
+  header .title h1 { margin: 0 0 2px; }
+  header .title p  { margin: 0; }
+  .icon-btn {
+    background: var(--panel); border: 1px solid var(--border); color: var(--text);
+    width: 32px; height: 32px; border-radius: var(--radius-sm); cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center;
+    transition: background .15s, border-color .15s;
+  }
+  .icon-btn:hover { background: var(--panel-2); border-color: var(--accent); }
+  .icon-btn svg { width: 16px; height: 16px; }
+
+  .drop { padding: 14px 20px; }
+  .drop.compact { padding: 8px 16px; }
+  .drop.compact p:last-child { display: none; }
+
+  /* Settings panel — floating overlay */
+  .settings-panel {
+    position: absolute; top: 56px; right: 16px; z-index: 20;
+    background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 0; overflow: hidden; box-shadow: 0 8px 24px rgba(0,0,0,0.18);
+    max-height: 0; opacity: 0; pointer-events: none;
+    transition: max-height .25s ease, opacity .2s, padding .25s;
+    width: min(380px, calc(100% - 36px));
+  }
+  .settings-panel.open { max-height: 80vh; opacity: 1; padding: 14px 16px; pointer-events: auto; overflow-y: auto; }
+  .settings-panel h2 {
+    font-size: 11px; text-transform: uppercase; letter-spacing: .08em;
+    color: var(--muted); margin: 0 0 10px; font-weight: 600;
+  }
+
+  .row { display: flex; gap: 10px; align-items: center; margin-bottom: 8px; }
+  .row label { flex: 0 0 110px; color: var(--muted); font-size: 12px; }
+  .row input[type=number], .row select { flex: 1; }
+  .units {
+    display: inline-flex; background: var(--panel-2);
+    border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 2px; gap: 1px;
+  }
+  .units button {
+    background: transparent; border: 0; color: var(--muted);
+    padding: 4px 10px; border-radius: 2px; font-size: 12px;
+    cursor: pointer; font-family: inherit;
+  }
+  .units button.active { background: var(--accent); color: #fff; }
+  .quality-row { display: flex; align-items: center; gap: 10px; }
+  .quality-row input[type=range] { flex: 1; }
+  .quality-row span {
+    min-width: 36px; text-align: right;
+    color: var(--accent); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums;
+  }
+  .toggle-inline { display: flex; align-items: center; gap: 8px; padding: 4px 0; cursor: pointer; }
+  .toggle-inline input { cursor: pointer; }
+  .toggle-inline span { font-size: 12px; }
+  .settings-note { font-size: 11px; color: var(--muted); margin: 4px 0 0; }
+
+  /* Action bar */
+  .actions-bar {
+    display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
+    background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 10px 14px;
+  }
+  .actions-bar .summary { font-size: 12px; color: var(--muted); margin-right: auto; }
+  .actions-bar .summary b { color: var(--text); font-weight: 600; }
+
+  /* Enhance hero button — bold gradient survives because that's its identity. */
+  button.enhance-all {
+    padding: 9px 18px; font-size: 12px; font-weight: 700; letter-spacing: .04em;
+    background: linear-gradient(135deg, #b14bff 0%, var(--accent) 100%);
+    color: #fff; border: 0; border-radius: var(--radius-sm); cursor: pointer;
+    box-shadow: 0 3px 10px rgba(177,75,255,0.25);
+    transition: transform .1s, box-shadow .15s, opacity .15s;
+    text-transform: uppercase;
+  }
+  button.enhance-all:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 5px 14px rgba(177,75,255,0.35); }
+  button.enhance-all:disabled { opacity: .4; cursor: not-allowed; box-shadow: none; }
+
+  /* Big download CTA */
+  button.download-all {
+    padding: 9px 18px; font-size: 12px; font-weight: 700; letter-spacing: .04em;
+    border: 0; border-radius: var(--radius-sm); cursor: pointer; color: #fff;
+    background: linear-gradient(135deg, #ea580c 0%, #f97316 50%, #fb923c 100%);
+    box-shadow: 0 3px 10px rgba(234,88,12,0.25);
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    transition: transform .1s, box-shadow .15s, opacity .15s;
+    text-transform: uppercase;
+  }
+  button.download-all svg { width: 14px; height: 14px; flex-shrink: 0; stroke-width: 2.5; }
+  button.download-all:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 5px 14px rgba(234,88,12,0.35); }
+  button.download-all:disabled { opacity: .35; cursor: not-allowed; box-shadow: none; }
+
+  /* File list */
+  .file-list-wrap {
+    background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
+    overflow: hidden;
+  }
+  .file-list { flex: 1; min-height: 0; overflow-y: auto; padding: 4px; }
+  .file-list:empty::before {
+    content: 'No images yet — drop images above to enhance.';
+    display: block; padding: 32px 16px; text-align: center;
+    color: var(--muted); font-size: 12px;
+  }
+
+  .file-row {
+    display: grid; grid-template-columns: 64px 1fr auto;
+    gap: 12px; align-items: center;
+    padding: 8px 10px; border-bottom: 1px solid var(--border);
+    position: relative;
+  }
+  .file-row:last-child { border-bottom: 0; }
+  .file-row .thumb {
+    width: 64px; height: 64px; border-radius: var(--radius-sm); background: var(--panel-2);
+    background-size: cover; background-position: center; flex-shrink: 0; position: relative;
+  }
+  .file-row .thumb-badge {
+    position: absolute; top: 4px; right: 4px;
+    background: var(--good); color: #fff;
+    width: 18px; height: 18px; border-radius: 50%;
+    display: none; align-items: center; justify-content: center;
+    font-size: 11px; font-weight: 700;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.3);
+  }
+  .file-row.done .thumb-badge { display: flex; }
+  .file-row .info { min-width: 0; }
+  .file-row .name {
+    font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .file-row .meta {
+    font-size: 11px; color: var(--muted); margin-top: 2px;
+    font-variant-numeric: tabular-nums; line-height: 1.5;
+  }
+  .file-row .meta .arrow { color: var(--muted-2); margin: 0 4px; }
+  .file-row .meta .out { color: var(--text); }
+  .file-row .meta .err { color: var(--danger); }
+  .file-row .meta .working { color: var(--accent); }
+  .file-row .meta .ok { color: var(--good); }
+  .file-row .actions-col { display: flex; gap: 6px; align-items: center; }
+
+  .row-progress {
+    position: absolute; left: 0; bottom: 0; height: 2px;
+    background: var(--accent); width: 0%;
+    transition: width .15s;
+  }
+
+  /* Narrow viewport: stack actions below info so meta has room to breathe */
+  @media (max-width: 640px) {
+    .file-row {
+      grid-template-columns: 56px 1fr;
+      grid-template-areas: 'thumb info' 'actions actions';
+      row-gap: 6px;
+    }
+    .file-row .thumb { grid-area: thumb; width: 56px; height: 56px; }
+    .file-row .info { grid-area: info; }
+    .file-row .actions-col { grid-area: actions; justify-content: flex-end; }
+    .actions-bar { flex-direction: column; align-items: stretch; }
+    .actions-bar .summary { margin-right: 0; margin-bottom: 4px; }
+  }
+
+  .global-status { min-height: 14px; line-height: 1.4; }
+
+  .progress-wrap { margin-top: 6px; height: 4px; background: var(--panel-2); border-radius: 2px; overflow: hidden; display: none; }
+  .progress-wrap.visible { display: block; }
+  .progress-bar { height: 100%; background: var(--accent); width: 0%; transition: width .15s; }
+
+  .version {
+    text-align: center; flex-shrink: 0;
+    font-size: 10px; color: var(--muted-2);
+    letter-spacing: .05em; opacity: .7;
+    padding: 4px 0; user-select: text;
+  }
+</style>
+</head>
+<body class="app-shell">
+  <header>
+    <div class="title">
+      <h1>Image Upscaler</h1>
+      <p>Drop one or many photos — we'll AI-upscale each to a print-quality 300 DPI image. Download individually or grab everything as a zip.</p>
+    </div>
+    <div style="display:flex; gap:8px;">
+      <button class="icon-btn" id="settingsBtn" title="Print settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="3"></circle>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <label class="drop" id="drop">
+    <input type="file" id="file" accept="image/*" multiple>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+    <p><strong>Drop images here</strong> or click to choose (multiple allowed)</p>
+    <p class="hint">PNG, JPEG, WebP, GIF, BMP</p>
+  </label>
+
+  <div class="settings-panel" id="settingsPanel">
+    <h2>Print Settings (apply to all)</h2>
+    <label class="toggle-inline">
+      <input type="checkbox" id="aiMode" checked>
+      <span><b>✨ AI Enhance</b> — recover detail with on-device super-resolution (recommended for low-quality photos)</span>
+    </label>
+    <div class="row">
+      <label>DPI</label>
+      <input type="number" id="dpi" value="300" min="72" max="1200" step="1">
+    </div>
+    <div class="row">
+      <label>Units</label>
+      <div class="units" id="units">
+        <button data-u="in" class="active">inches</button>
+        <button data-u="cm">cm</button>
+      </div>
+    </div>
+    <div class="row">
+      <label>Print width</label>
+      <input type="number" id="pw" step="0.01" min="0.1" placeholder="auto">
+    </div>
+    <div class="row">
+      <label>Print height</label>
+      <input type="number" id="ph" step="0.01" min="0.1" placeholder="auto">
+    </div>
+    <div class="row">
+      <label>Preset</label>
+      <select id="preset">
+        <option value="">Custom…</option>
+        <option value="4x6">4×6 in (photo)</option>
+        <option value="5x7">5×7 in</option>
+        <option value="8x10">8×10 in</option>
+        <option value="12x12">12×12 in (photo book)</option>
+        <option value="8.5x11">8.5×11 in (US Letter)</option>
+        <option value="11x17">11×17 in (Tabloid)</option>
+        <option value="a4">A4 (21×29.7 cm)</option>
+        <option value="a3">A3 (29.7×42 cm)</option>
+        <option value="a5">A5 (14.8×21 cm)</option>
+      </select>
+    </div>
+    <div class="row">
+      <label>Format</label>
+      <select id="format">
+        <option value="png">PNG (lossless, best for print)</option>
+        <option value="jpeg">JPEG (smaller file)</option>
+      </select>
+    </div>
+    <div class="row quality-row" id="qualityRow" style="display:none;">
+      <label>JPEG quality</label>
+      <input type="range" id="quality" min="60" max="100" value="100">
+      <span id="qval">100</span>
+    </div>
+    <p class="settings-note">Leave width/height blank to keep current pixel dimensions and just retag DPI.</p>
+  </div>
+
+  <div class="actions-bar">
+    <div class="summary" id="summary">No images yet</div>
+    <button class="btn" id="clearBtn" disabled>Clear</button>
+    <button class="enhance-all" id="enhanceAllBtn" disabled>✨ Enhance All</button>
+    <button class="download-all" id="downloadAllBtn" disabled>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+        <polyline points="7 10 12 15 17 10"></polyline>
+        <line x1="12" y1="15" x2="12" y2="3"></line>
+      </svg>
+      <span id="downloadAllLabel">Download All (zip)</span>
+    </button>
+  </div>
+
+  <div class="global-status status" id="globalStatus"></div>
+  <div class="progress-wrap" id="globalProgressWrap"><div class="progress-bar" id="globalProgressBar"></div></div>
+
+  <div class="file-list-wrap">
+    <div class="file-list" id="fileList"></div>
+  </div>
+
+  <div class="version">UPSCALER · v3 · multi-file + zip + adaptive edge-aware blend</div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+
+  // Refs
+  const drop = $('drop'), file = $('file');
+  const settingsBtn = $('settingsBtn'), settingsPanel = $('settingsPanel');
+  const dpiEl = $('dpi'), pwEl = $('pw'), phEl = $('ph');
+  const preset = $('preset'), qEl = $('quality'), qVal = $('qval');
+  const formatEl = $('format'), qualityRow = $('qualityRow');
+  const aiMode = $('aiMode');
+  const fileList = $('fileList');
+  const summary = $('summary');
+  const clearBtn = $('clearBtn'), enhanceAllBtn = $('enhanceAllBtn'), downloadAllBtn = $('downloadAllBtn');
+  const downloadAllLabel = $('downloadAllLabel');
+  const globalStatus = $('globalStatus');
+  const globalProgressWrap = $('globalProgressWrap'), globalProgressBar = $('globalProgressBar');
+
+  // Settings
+  let units = 'in';
+
+  // Per-image queue. Each item:
+  // { id, file, srcDpi, srcFileSize, img, srcW, srcH,
+  //   row, thumbEl, metaEl, dlBtn, removeBtn, rowProgress,
+  //   aiCanvas, status: 'queued'|'enhancing'|'enhanced'|'error' }
+  const items = [];
+
+  // AI Worker (one shared instance for all batch items)
+  let aiWorker = null;
+  let aiWorkerReady = null;
+  let aiActiveItem = null;       // item currently being upscaled by the worker
+  let batchInFlight = false;     // true while "Enhance All" is running
+
+  // ---------- Settings panel ----------
+  settingsBtn.onclick = () => settingsPanel.classList.toggle('open');
+
+  // ---------- Helpers ----------
+  function fmtBytes(n) {
+    if (!n) return '—';
+    if (n < 1024) return n + ' B';
+    if (n < 1024*1024) return (n/1024).toFixed(1) + ' KB';
+    return (n/(1024*1024)).toFixed(2) + ' MB';
+  }
+  function setGlobalStatus(msg, kind) {
+    globalStatus.textContent = msg || '';
+    globalStatus.className = 'global-status status' + (kind ? ' ' + kind : '');
+  }
+  function setGlobalProgress(p) {
+    if (p == null) { globalProgressWrap.classList.remove('visible'); return; }
+    globalProgressWrap.classList.add('visible');
+    globalProgressBar.style.width = Math.round(p * 100) + '%';
+  }
+  function setRowProgress(item, p) {
+    if (!item.rowProgress) return;
+    item.rowProgress.style.width = (p == null ? 0 : Math.round(p * 100)) + '%';
+  }
+
+  // ---------- AI worker (Real-ESRGAN x4plus, runs in a Web Worker) ----------
+  // Real-ESRGAN x4plus via onnxruntime-web. The model has a FIXED 128×128
+  // input → 512×512 output, so we tile the source with overlap and stitch.
+  const WORKER_SRC = `
+    importScripts('https://cdn.jsdelivr.net/npm/onnxruntime-web@1.19.2/dist/ort.webgpu.min.js');
+    ort.env.wasm.wasmPaths = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.19.2/dist/';
+    ort.env.wasm.numThreads = 1;  // no COOP/COEP → can't multi-thread anyway; silence the warning
+
+    const MODEL_URL = 'https://huggingface.co/bukuroo/RealESRGAN-ONNX/resolve/main/real-esrgan-x4plus-128.onnx';
+    const CACHE_NAME = 'webtools-upscaler-realesrgan-v1';
+    const TILE = 128;     // fixed model input
+    const SCALE = 4;      // model output is 4×
+    const OVERLAP = 16;   // tile overlap (in src px) to hide seams
+
+    let session = null;
+
+    async function fetchModelWithProgress(url) {
+      let cache = null;
+      try { cache = await caches.open(CACHE_NAME); } catch(_) {}
+      if (cache) {
+        const hit = await cache.match(url);
+        if (hit) {
+          self.postMessage({ type: 'init-progress', stage: 'cached' });
+          return await hit.arrayBuffer();
+        }
+      }
+      self.postMessage({ type: 'init-progress', stage: 'downloading', frac: 0 });
+      const res = await fetch(url);
+      if (!res.ok) throw new Error('Model download failed: HTTP ' + res.status);
+      const total = parseInt(res.headers.get('content-length') || '0', 10);
+      const reader = res.body.getReader();
+      const chunks = [];
+      let received = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value); received += value.length;
+        if (total) self.postMessage({ type: 'init-progress', stage: 'downloading', frac: received/total, received, total });
+      }
+      const buf = new Uint8Array(received);
+      let off = 0;
+      for (const c of chunks) { buf.set(c, off); off += c.length; }
+      if (cache) {
+        try { await cache.put(url, new Response(buf, { headers: { 'Content-Length': received } })); } catch(_) {}
+      }
+      return buf.buffer;
+    }
+
+    function rgbaToCHWFloat32(rgba, w, h) {
+      const out = new Float32Array(3 * w * h);
+      const plane = w * h;
+      for (let i = 0, j = 0; i < rgba.length; i += 4, j++) {
+        out[j]              = rgba[i]   / 255;
+        out[j + plane]      = rgba[i+1] / 255;
+        out[j + 2 * plane]  = rgba[i+2] / 255;
+      }
+      return out;
+    }
+
+    function chwToRGBA(chw, w, h) {
+      const out = new Uint8ClampedArray(w * h * 4);
+      const plane = w * h;
+      for (let i = 0; i < plane; i++) {
+        const r = chw[i] * 255, g = chw[i + plane] * 255, b = chw[i + 2*plane] * 255;
+        out[i*4]   = r < 0 ? 0 : r > 255 ? 255 : r | 0;
+        out[i*4+1] = g < 0 ? 0 : g > 255 ? 255 : g | 0;
+        out[i*4+2] = b < 0 ? 0 : b > 255 ? 255 : b | 0;
+        out[i*4+3] = 255;
+      }
+      return out;
+    }
+
+    function extractTile(rgba, srcW, srcH, x0, y0, w, h) {
+      // Mirror-pad at the source edges so tiles near the boundary still get
+      // 128×128 input.
+      const out = new Uint8ClampedArray(w * h * 4);
+      for (let y = 0; y < h; y++) {
+        let sy = y + y0;
+        if (sy < 0) sy = -sy - 1;
+        if (sy >= srcH) sy = 2 * srcH - sy - 1;
+        if (sy < 0) sy = 0;
+        if (sy >= srcH) sy = srcH - 1;
+        for (let x = 0; x < w; x++) {
+          let sx = x + x0;
+          if (sx < 0) sx = -sx - 1;
+          if (sx >= srcW) sx = 2 * srcW - sx - 1;
+          if (sx < 0) sx = 0;
+          if (sx >= srcW) sx = srcW - 1;
+          const si = (sy * srcW + sx) * 4;
+          const di = (y * w + x) * 4;
+          out[di]   = rgba[si];
+          out[di+1] = rgba[si+1];
+          out[di+2] = rgba[si+2];
+          out[di+3] = 255;
+        }
+      }
+      return out;
+    }
+
+    // 1D raised-cosine ramp window for tile blending. Flat at boundaries that
+    // touch the image edge; fades 1→0 over rampLen pixels at interior boundaries
+    // so neighbor tiles can fade in smoothly.
+    function buildWindow(size, rampLen, leftFlat, rightFlat) {
+      const w = new Float32Array(size);
+      for (let i = 0; i < size; i++) {
+        let v = 1;
+        if (!leftFlat && i < rampLen) v = i / rampLen;
+        if (!rightFlat && i >= size - rampLen) v = Math.min(v, (size - 1 - i) / rampLen);
+        if (v < 0) v = 0; else if (v > 1) v = 1;
+        w[i] = 0.5 - 0.5 * Math.cos(Math.PI * v);
+      }
+      return w;
+    }
+
+    async function upscaleImage(rgba, w, h) {
+      // Tile outputs blend with a raised-cosine window across overlap regions.
+      // Hard-cut stitching used to leave seams mid-glyph.
+      const outW = w * SCALE, outH = h * SCALE;
+      const N = outW * outH;
+      const outRSum = new Float32Array(N);
+      const outGSum = new Float32Array(N);
+      const outBSum = new Float32Array(N);
+      const outWSum = new Float32Array(N);
+
+      const stride = TILE - 2 * OVERLAP;
+      const numX = Math.max(1, Math.ceil(w / stride));
+      const numY = Math.max(1, Math.ceil(h / stride));
+      const totalTiles = numX * numY;
+      let processed = 0;
+
+      const inputName  = session.inputNames[0];
+      const outputName = session.outputNames[0];
+      const tileOutSize = TILE * SCALE;
+      const rampDst     = OVERLAP * SCALE;
+
+      for (let ty = 0; ty < numY; ty++) {
+        const yWin = buildWindow(tileOutSize, rampDst, ty === 0, ty === numY - 1);
+        for (let tx = 0; tx < numX; tx++) {
+          const xWin = buildWindow(tileOutSize, rampDst, tx === 0, tx === numX - 1);
+          const x0 = tx * stride - OVERLAP;
+          const y0 = ty * stride - OVERLAP;
+          const tileRgba = extractTile(rgba, w, h, x0, y0, TILE, TILE);
+          const inputData = rgbaToCHWFloat32(tileRgba, TILE, TILE);
+          const inputTensor = new ort.Tensor('float32', inputData, [1, 3, TILE, TILE]);
+          const results = await session.run({ [inputName]: inputTensor });
+          const outTensor = results[outputName];
+          const tileOutRGBA = chwToRGBA(outTensor.data, tileOutSize, tileOutSize);
+
+          const dx0 = tx * stride * SCALE - rampDst;
+          const dy0 = ty * stride * SCALE - rampDst;
+          for (let py = 0; py < tileOutSize; py++) {
+            const dy = dy0 + py;
+            if (dy < 0 || dy >= outH) continue;
+            const wy = yWin[py];
+            if (wy <= 0) continue;
+            const dyOff = dy * outW;
+            const pyOff = py * tileOutSize * 4;
+            for (let px = 0; px < tileOutSize; px++) {
+              const dx = dx0 + px;
+              if (dx < 0 || dx >= outW) continue;
+              const wx = xWin[px];
+              if (wx <= 0) continue;
+              const ww = wx * wy;
+              const di = dyOff + dx;
+              const si = pyOff + px * 4;
+              outRSum[di] += tileOutRGBA[si]   * ww;
+              outGSum[di] += tileOutRGBA[si+1] * ww;
+              outBSum[di] += tileOutRGBA[si+2] * ww;
+              outWSum[di] += ww;
+            }
+          }
+          if (inputTensor.dispose) inputTensor.dispose();
+          if (outTensor.dispose)   outTensor.dispose();
+          processed++;
+          self.postMessage({ type: 'progress', rate: processed / totalTiles });
+        }
+      }
+
+      const outRgba = new Uint8ClampedArray(N * 4);
+      for (let i = 0; i < N; i++) {
+        const wsum = outWSum[i];
+        if (wsum > 0) {
+          const inv = 1 / wsum;
+          outRgba[i*4]   = outRSum[i] * inv;
+          outRgba[i*4+1] = outGSum[i] * inv;
+          outRgba[i*4+2] = outBSum[i] * inv;
+        }
+        outRgba[i*4+3] = 255;
+      }
+      return outRgba;
+    }
+
+    self.onmessage = async (e) => {
+      const msg = e.data;
+      try {
+        if (msg.type === 'init') {
+          const buf = await fetchModelWithProgress(MODEL_URL);
+          self.postMessage({ type: 'init-progress', stage: 'compiling' });
+          let backend = 'wasm';
+          try {
+            session = await ort.InferenceSession.create(buf, { executionProviders: ['webgpu'] });
+            backend = 'webgpu';
+          } catch (_) {
+            session = await ort.InferenceSession.create(buf, { executionProviders: ['wasm'] });
+          }
+          self.postMessage({ type: 'ready', backend });
+        } else if (msg.type === 'upscale') {
+          const { bitmap } = msg;
+          const w = bitmap.width, h = bitmap.height;
+          const off = new OffscreenCanvas(w, h);
+          off.getContext('2d').drawImage(bitmap, 0, 0);
+          const imgData = off.getContext('2d').getImageData(0, 0, w, h);
+          bitmap.close();
+          const pixels = await upscaleImage(imgData.data, w, h);
+          self.postMessage({ type: 'done', pixels, w: w * SCALE, h: h * SCALE }, [pixels.buffer]);
+        }
+      } catch (err) {
+        self.postMessage({ type: 'error', message: err && err.message || String(err) });
+      }
+    };
+  `;
+
+  function ensureWorker() {
+    if (aiWorker) return aiWorkerReady;
+    setGlobalStatus('Loading Real-ESRGAN model (~64 MB, one-time download then cached forever)…', 'working');
+    setGlobalProgress(0);
+    const blob = new Blob([WORKER_SRC], { type: 'application/javascript' });
+    aiWorker = new Worker(URL.createObjectURL(blob));
+    aiWorkerReady = new Promise((resolve, reject) => {
+      const onMsg = (e) => {
+        const m = e.data;
+        if (m.type === 'init-progress') {
+          if (m.stage === 'cached') {
+            setGlobalStatus('Loading cached model…', 'working');
+          } else if (m.stage === 'downloading') {
+            const mb = m.received ? `${(m.received/1048576).toFixed(0)} / ${(m.total/1048576).toFixed(0)} MB` : '';
+            setGlobalStatus(`Downloading Real-ESRGAN ${mb}…`, 'working');
+            if (m.frac != null) setGlobalProgress(m.frac);
+          } else if (m.stage === 'compiling') {
+            setGlobalStatus('Compiling model (15–30s, one-time)…', 'working');
+            setGlobalProgress(null);
+          }
+        } else if (m.type === 'ready') {
+          aiWorker.removeEventListener('message', onMsg);
+          setGlobalStatus(`Real-ESRGAN ready (${m.backend} backend).`, 'done');
+          setGlobalProgress(null);
+          resolve();
+        } else if (m.type === 'error') {
+          aiWorker.removeEventListener('message', onMsg);
+          setGlobalProgress(null);
+          reject(new Error(m.message));
+        }
+      };
+      aiWorker.addEventListener('message', onMsg);
+      aiWorker.addEventListener('error', (e) => reject(new Error(e.message || 'Worker error')));
+    });
+    aiWorker.postMessage({ type: 'init' });
+    return aiWorkerReady;
+  }
+
+  // Upscale a single item (assumes worker is ready, no concurrent calls)
+  async function aiUpscaleItem(item) {
+    // Cap AI input size so 4× output doesn't exhaust GPU memory.
+    // 1024 → 4096 px output — covers a 12×12 in book at 300 DPI (3600 px) with margin.
+    const AI_INPUT_LIMIT = 1024;
+    const maxSide = Math.max(item.srcW, item.srcH);
+    let aiInputW = item.srcW, aiInputH = item.srcH;
+    if (maxSide > AI_INPUT_LIMIT) {
+      const scale = AI_INPUT_LIMIT / maxSide;
+      aiInputW = Math.round(item.srcW * scale);
+      aiInputH = Math.round(item.srcH * scale);
+    }
+    const aiInputCanvas = document.createElement('canvas');
+    aiInputCanvas.width = aiInputW; aiInputCanvas.height = aiInputH;
+    const tctx = aiInputCanvas.getContext('2d');
+    tctx.imageSmoothingEnabled = true; tctx.imageSmoothingQuality = 'high';
+    tctx.drawImage(item.img, 0, 0, aiInputW, aiInputH);
+
+    const bitmap = await createImageBitmap(aiInputCanvas);
+
+    return new Promise((resolve, reject) => {
+      const onMsg = (e) => {
+        const m = e.data;
+        if (m.type === 'progress') {
+          setRowProgress(item, m.rate);
+        } else if (m.type === 'done') {
+          aiWorker.removeEventListener('message', onMsg);
+          aiWorker.removeEventListener('error', onErr);
+          const canvas = document.createElement('canvas');
+          canvas.width = m.w; canvas.height = m.h;
+          const ctx = canvas.getContext('2d');
+          ctx.putImageData(new ImageData(new Uint8ClampedArray(m.pixels), m.w, m.h), 0, 0);
+          resolve(canvas);
+        } else if (m.type === 'error') {
+          aiWorker.removeEventListener('message', onMsg);
+          aiWorker.removeEventListener('error', onErr);
+          reject(new Error(m.message));
+        }
+      };
+      const onErr = (e) => {
+        aiWorker.removeEventListener('message', onMsg);
+        aiWorker.removeEventListener('error', onErr);
+        reject(new Error(e.message || 'Worker crashed'));
+      };
+      aiWorker.addEventListener('message', onMsg);
+      aiWorker.addEventListener('error', onErr);
+      aiWorker.postMessage({ type: 'upscale', bitmap }, [bitmap]);
+    });
+  }
+
+  // ---------- Edge-aware adaptive blend ----------
+  // Real-ESRGAN is photo-trained: it hallucinates plausible-looking but wrong
+  // glyphs in text/line-art regions, while genuinely improving smooth photo
+  // regions. We build a per-pixel edge mask from the source (Sobel on luma)
+  // and blend: high mask (sharp edges) → bicubic source; low mask → AI.
+  function buildAdaptiveBlend(srcImg, aiCanvas) {
+    const W = aiCanvas.width;
+    const H = aiCanvas.height;
+    const sw = srcImg.naturalWidth, sh = srcImg.naturalHeight;
+
+    const sc = document.createElement('canvas');
+    sc.width = sw; sc.height = sh;
+    sc.getContext('2d').drawImage(srcImg, 0, 0);
+    const sd = sc.getContext('2d').getImageData(0, 0, sw, sh).data;
+    const mask = new Uint8ClampedArray(sw * sh * 4);
+    for (let y = 1; y < sh - 1; y++) {
+      for (let x = 1; x < sw - 1; x++) {
+        const luma = (xi, yi) => {
+          const j = (yi * sw + xi) * 4;
+          return 0.299 * sd[j] + 0.587 * sd[j+1] + 0.114 * sd[j+2];
+        };
+        const tl = luma(x-1, y-1), t = luma(x, y-1), tr = luma(x+1, y-1);
+        const l  = luma(x-1, y),                     r = luma(x+1, y);
+        const bl = luma(x-1, y+1), b = luma(x, y+1), br = luma(x+1, y+1);
+        const gx = -tl - 2*l - bl + tr + 2*r + br;
+        const gy = -tl - 2*t - tr + bl + 2*b + br;
+        const g = Math.abs(gx) + Math.abs(gy);
+        // Soft threshold: g<70 = ignore (photo gradient); g>200 = full bicubic.
+        let v = (g - 70) / 130;
+        if (v < 0) v = 0; else if (v > 1) v = 1;
+        const m = v * 255;
+        const idx = (y * sw + x) * 4;
+        mask[idx] = m; mask[idx+1] = m; mask[idx+2] = m; mask[idx+3] = 255;
+      }
+    }
+    const maskSrc = document.createElement('canvas');
+    maskSrc.width = sw; maskSrc.height = sh;
+    maskSrc.getContext('2d').putImageData(new ImageData(mask, sw, sh), 0, 0);
+
+    const out = document.createElement('canvas');
+    out.width = W; out.height = H;
+    const octx = out.getContext('2d');
+    octx.imageSmoothingEnabled = true;
+    octx.imageSmoothingQuality = 'high';
+
+    octx.drawImage(srcImg, 0, 0, W, H);
+    const bcD = octx.getImageData(0, 0, W, H);
+    octx.clearRect(0, 0, W, H);
+    octx.drawImage(aiCanvas, 0, 0);
+    const aiD = octx.getImageData(0, 0, W, H);
+    octx.clearRect(0, 0, W, H);
+    octx.drawImage(maskSrc, 0, 0, W, H);
+    const mD = octx.getImageData(0, 0, W, H).data;
+
+    const dst = aiD.data;
+    const ai = aiD.data, bc = bcD.data;
+    const N4 = W * H * 4;
+    for (let i = 0; i < N4; i += 4) {
+      const m = mD[i] / 255;
+      const inv = 1 - m;
+      dst[i]   = ai[i]   * inv + bc[i]   * m;
+      dst[i+1] = ai[i+1] * inv + bc[i+1] * m;
+      dst[i+2] = ai[i+2] * inv + bc[i+2] * m;
+    }
+    octx.putImageData(aiD, 0, 0);
+    return out;
+  }
+
+  // ---------- fflate (zip) lazy import ----------
+  let zipMod = null;
+  async function getZip() {
+    if (!zipMod) zipMod = await import('https://esm.sh/fflate@0.8.2');
+    return zipMod;
+  }
+
+  // ---------- Settings: presets / units / inputs ----------
+  document.querySelectorAll('#units button').forEach(b => {
+    b.onclick = () => {
+      const newUnits = b.dataset.u;
+      if (newUnits === units) return;
+      const factor = newUnits === 'cm' ? 2.54 : 1/2.54;
+      [pwEl, phEl].forEach(el => { if (el.value) el.value = (parseFloat(el.value) * factor).toFixed(2); });
+      units = newUnits;
+      document.querySelectorAll('#units button').forEach(x => x.classList.toggle('active', x.dataset.u === units));
+      preset.value = '';
+      refreshAllRowMeta();
+    };
+  });
+
+  const presets = {
+    '4x6':    { u: 'in', w: 4, h: 6 },
+    '5x7':    { u: 'in', w: 5, h: 7 },
+    '8x10':   { u: 'in', w: 8, h: 10 },
+    '12x12':  { u: 'in', w: 12, h: 12 },
+    '8.5x11': { u: 'in', w: 8.5, h: 11 },
+    '11x17':  { u: 'in', w: 11, h: 17 },
+    'a4':     { u: 'cm', w: 21, h: 29.7 },
+    'a3':     { u: 'cm', w: 29.7, h: 42 },
+    'a5':     { u: 'cm', w: 14.8, h: 21 },
+  };
+  preset.onchange = () => {
+    const p = presets[preset.value];
+    if (!p) return;
+    if (p.u !== units) {
+      units = p.u;
+      document.querySelectorAll('#units button').forEach(x => x.classList.toggle('active', x.dataset.u === units));
+    }
+    pwEl.value = p.w; phEl.value = p.h;
+    refreshAllRowMeta();
+  };
+
+  qEl.oninput = () => { qVal.textContent = qEl.value; refreshAllRowMeta(); };
+  formatEl.onchange = () => {
+    qualityRow.style.display = formatEl.value === 'jpeg' ? '' : 'none';
+    refreshAllRowMeta();
+  };
+  dpiEl.oninput = refreshAllRowMeta;
+  pwEl.oninput = () => { preset.value = ''; refreshAllRowMeta(); };
+  phEl.oninput = () => { preset.value = ''; refreshAllRowMeta(); };
+  aiMode.onchange = () => {
+    // AI toggle off → clear cached canvases, items become "ready" via direct path.
+    // AI toggle on → re-queue any items that don't have an AI canvas.
+    for (const it of items) {
+      if (!aiMode.checked) {
+        it.aiCanvas = null;
+        it.status = 'queued';
+      } else if (!it.aiCanvas) {
+        it.status = 'queued';
+      }
+      updateRow(it);
+    }
+    if (aiMode.checked) {
+      ensureWorker().catch(e => setGlobalStatus(e.message, 'err'));
+    } else {
+      setGlobalStatus('');
+      setGlobalProgress(null);
+    }
+    updateGlobalActions();
+    updateSummary();
+  };
+
+  // ---------- File handling ----------
+  drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('dragover'); });
+  drop.addEventListener('dragleave', () => drop.classList.remove('dragover'));
+  drop.addEventListener('drop', e => {
+    e.preventDefault();
+    drop.classList.remove('dragover');
+    if (e.dataTransfer.files.length) addFiles([...e.dataTransfer.files]);
+  });
+  file.addEventListener('change', e => {
+    if (e.target.files.length) {
+      // Snapshot the FileList — clearing input.value below empties the live list,
+      // which would otherwise cut off the async iterator inside addFiles.
+      const snap = [...e.target.files];
+      file.value = '';   // allow re-selecting the same files
+      addFiles(snap);
+    }
+  });
+
+  clearBtn.onclick = () => {
+    items.length = 0;
+    fileList.innerHTML = '';
+    drop.classList.remove('compact');
+    setGlobalStatus('');
+    setGlobalProgress(null);
+    updateGlobalActions();
+    updateSummary();
+  };
+
+  async function addFiles(fileList) {
+    let added = 0;
+    for (const f of fileList) {
+      if (!f.type.startsWith('image/')) continue;
+      const buf = await f.arrayBuffer();
+      const srcDpi = readJpegDpi(new Uint8Array(buf));
+      const url = URL.createObjectURL(f);
+      const img = new Image();
+      const item = {
+        id: Math.random().toString(36).slice(2),
+        file: f,
+        srcDpi,
+        srcFileSize: f.size,
+        objUrl: url,
+        img,
+        srcW: 0, srcH: 0,
+        row: null, thumbEl: null, metaEl: null, dlBtn: null, removeBtn: null, rowProgress: null,
+        aiCanvas: null,
+        status: 'loading',
+      };
+      makeRow(item);
+      items.push(item);
+      added++;
+
+      await new Promise((resolve, reject) => {
+        img.onload = () => {
+          item.srcW = img.naturalWidth;
+          item.srcH = img.naturalHeight;
+          item.status = 'queued';
+          updateRow(item);
+          resolve();
+        };
+        img.onerror = () => {
+          item.status = 'error';
+          item.errorMsg = 'Could not decode image';
+          updateRow(item);
+          resolve();
+        };
+        img.src = url;
+      });
+    }
+    if (added) {
+      drop.classList.add('compact');
+      // Pre-warm AI model on first batch upload
+      if (aiMode.checked && !aiWorker) {
+        ensureWorker().catch(e => setGlobalStatus(e.message, 'err'));
+      }
+    }
+    updateGlobalActions();
+    updateSummary();
+  }
+
+  // ---------- Per-row UI ----------
+  function makeRow(item) {
+    const row = document.createElement('div');
+    row.className = 'file-row';
+    row.dataset.id = item.id;
+    row.innerHTML = `
+      <div class="thumb">
+        <div class="thumb-badge" title="Enhanced">✓</div>
+      </div>
+      <div class="info">
+        <div class="name"></div>
+        <div class="meta"></div>
+      </div>
+      <div class="actions-col">
+        <button class="btn dl-btn" disabled>Download</button>
+        <button class="btn ghost remove-btn" title="Remove">✕</button>
+      </div>
+      <div class="row-progress"></div>
+    `;
+    item.row = row;
+    item.thumbEl = row.querySelector('.thumb');
+    item.metaEl = row.querySelector('.meta');
+    item.dlBtn = row.querySelector('.dl-btn');
+    item.removeBtn = row.querySelector('.remove-btn');
+    item.rowProgress = row.querySelector('.row-progress');
+    item.thumbEl.style.backgroundImage = `url(${item.objUrl})`;
+    row.querySelector('.name').textContent = item.file.name;
+    item.dlBtn.onclick = () => downloadOne(item);
+    item.removeBtn.onclick = () => removeItem(item);
+    fileList.appendChild(row);
+  }
+
+  function removeItem(item) {
+    const idx = items.indexOf(item);
+    if (idx === -1) return;
+    if (item.objUrl) URL.revokeObjectURL(item.objUrl);
+    items.splice(idx, 1);
+    item.row.remove();
+    updateGlobalActions();
+    updateSummary();
+  }
+
+  function updateRow(item) {
+    const dims = `${item.srcW}×${item.srcH} px · ${fmtBytes(item.srcFileSize)}`;
+    let metaHtml = '';
+    item.row.classList.remove('done');
+
+    if (item.status === 'loading') {
+      metaHtml = `<span class="working">Loading…</span>`;
+    } else if (item.status === 'error') {
+      metaHtml = `${dims}<br><span class="err">Error: ${item.errorMsg || 'failed'}</span>`;
+    } else if (item.status === 'enhancing') {
+      metaHtml = `${dims}<br><span class="working">Enhancing…</span>`;
+    } else if (item.status === 'enhanced' || (item.status === 'queued' && !aiMode.checked)) {
+      // ready to download
+      const out = computeOutput(item);
+      const fmt = formatEl.value === 'png' ? 'PNG' : `JPEG ${qEl.value}%`;
+      metaHtml = `${dims}<span class="arrow">→</span><span class="out">${out.outW}×${out.outH} px · ${out.printDisp} · ${fmt}</span>`;
+      if (item.status === 'enhanced') item.row.classList.add('done');
+    } else {
+      // queued waiting for enhance
+      metaHtml = `${dims}<br><span>Queued — click Enhance All</span>`;
+    }
+    item.metaEl.innerHTML = metaHtml;
+
+    const isReady = item.status === 'enhanced' || (item.status === 'queued' && !aiMode.checked && item.srcW);
+    item.dlBtn.disabled = !isReady;
+    item.dlBtn.textContent = item.status === 'exporting' ? 'Saving…' : 'Download';
+
+    // Reset progress when not actively enhancing
+    if (item.status !== 'enhancing') setRowProgress(item, 0);
+  }
+
+  function refreshAllRowMeta() {
+    for (const it of items) updateRow(it);
+    updateGlobalActions();
+  }
+
+  function updateSummary() {
+    if (!items.length) { summary.textContent = 'No images yet'; return; }
+    const total = items.length;
+    const ready = items.filter(it => isReady(it)).length;
+    const queued = items.filter(it => it.status === 'queued' && aiMode.checked).length;
+    const errors = items.filter(it => it.status === 'error').length;
+    const parts = [`<b>${total}</b> image${total === 1 ? '' : 's'}`];
+    if (ready) parts.push(`${ready} ready`);
+    if (queued) parts.push(`${queued} queued`);
+    if (errors) parts.push(`<span style="color:var(--danger)">${errors} error</span>`);
+    summary.innerHTML = parts.join(' · ');
+  }
+
+  function isReady(it) {
+    if (it.status === 'error') return false;
+    if (it.status === 'enhanced') return true;
+    if (it.status === 'queued' && !aiMode.checked && it.srcW) return true;
+    return false;
+  }
+
+  function updateGlobalActions() {
+    const hasItems = items.length > 0;
+    clearBtn.disabled = !hasItems || batchInFlight;
+    const canEnhance = aiMode.checked && hasItems && items.some(it => it.status === 'queued');
+    enhanceAllBtn.disabled = !canEnhance || batchInFlight;
+    enhanceAllBtn.style.display = aiMode.checked ? '' : 'none';
+
+    const readyItems = items.filter(isReady);
+    downloadAllBtn.disabled = readyItems.length === 0 || batchInFlight;
+    downloadAllLabel.textContent = readyItems.length > 1 ? 'Download All (zip)' : 'Download';
+  }
+
+  // ---------- Compute output dims for an item ----------
+  function computeOutput(item) {
+    const dpi = Math.max(1, parseFloat(dpiEl.value) || 300);
+    const pwIn = pwEl.value ? toInches(parseFloat(pwEl.value)) : null;
+    const phIn = phEl.value ? toInches(parseFloat(phEl.value)) : null;
+
+    const aiActive = !!item.aiCanvas;
+    const effW = aiActive ? item.aiCanvas.width : item.srcW;
+    const effH = aiActive ? item.aiCanvas.height : item.srcH;
+
+    let outW, outH;
+    if (pwIn && phIn) {
+      outW = Math.round(pwIn * dpi); outH = Math.round(phIn * dpi);
+    } else if (pwIn) {
+      outW = Math.round(pwIn * dpi); outH = Math.round(outW * (effH / effW));
+    } else if (phIn) {
+      outH = Math.round(phIn * dpi); outW = Math.round(outH * (effW / effH));
+    } else {
+      outW = effW; outH = effH;
+    }
+    const printW = outW / dpi, printH = outH / dpi;
+    const printDisp = units === 'cm'
+      ? `${(printW * 2.54).toFixed(2)} × ${(printH * 2.54).toFixed(2)} cm`
+      : `${printW.toFixed(2)} × ${printH.toFixed(2)} in`;
+    return { outW, outH, dpi, printW, printH, printDisp };
+  }
+
+  function toInches(v) { return units === 'cm' ? v / 2.54 : v; }
+
+  // ---------- Enhance All (sequential through worker) ----------
+  enhanceAllBtn.onclick = async () => {
+    if (batchInFlight) return;
+    if (!items.length) return;
+    batchInFlight = true;
+    const origLabel = enhanceAllBtn.textContent;
+    enhanceAllBtn.textContent = '⏳ ENHANCING…';
+    updateGlobalActions();
+
+    try {
+      await ensureWorker();
+      const queue = items.filter(it => it.status === 'queued');
+      let i = 0;
+      for (const item of queue) {
+        i++;
+        item.status = 'enhancing';
+        aiActiveItem = item;
+        updateRow(item);
+        setGlobalStatus(`Enhancing ${i} / ${queue.length}: ${item.file.name}`, 'working');
+        try {
+          const rawAi = await aiUpscaleItem(item);
+          setGlobalStatus(`Blending ${i} / ${queue.length}: ${item.file.name}`, 'working');
+          // Yield once so the status text paints before the heavy CPU blend.
+          await new Promise(r => setTimeout(r, 30));
+          item.aiCanvas = buildAdaptiveBlend(item.img, rawAi);
+          item.status = 'enhanced';
+        } catch (e) {
+          item.status = 'error';
+          item.errorMsg = e.message || 'enhance failed';
+        }
+        aiActiveItem = null;
+        updateRow(item);
+        updateSummary();
+        updateGlobalActions();
+      }
+      const errors = items.filter(it => it.status === 'error').length;
+      if (errors) {
+        setGlobalStatus(`Done — ${queue.length - errors} of ${queue.length} enhanced (${errors} failed).`, errors === queue.length ? 'err' : 'warn');
+      } else {
+        setGlobalStatus(`Enhanced ${queue.length} image${queue.length === 1 ? '' : 's'}.`, 'done');
+      }
+    } catch (e) {
+      setGlobalStatus('Enhance failed: ' + e.message, 'err');
+    } finally {
+      batchInFlight = false;
+      enhanceAllBtn.textContent = origLabel;
+      updateGlobalActions();
+      updateSummary();
+    }
+  };
+
+  // ---------- Build output blob for an item with current settings ----------
+  async function buildOutputBlob(item) {
+    const { outW, outH, dpi } = computeOutput(item);
+    const source = item.aiCanvas || item.img;
+    const sW = item.aiCanvas ? item.aiCanvas.width : item.srcW;
+    const sH = item.aiCanvas ? item.aiCanvas.height : item.srcH;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = outW; canvas.height = outH;
+    const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+
+    const scale = Math.max(outW / sW, outH / sH);
+    if (scale > 2) {
+      // Iterative 2× steps to reduce artifacts when scaling far up
+      let curW = sW, curH = sH;
+      let cur = document.createElement('canvas');
+      cur.width = curW; cur.height = curH;
+      cur.getContext('2d').drawImage(source, 0, 0);
+      while (curW * 2 < outW && curH * 2 < outH) {
+        const next = document.createElement('canvas');
+        const nw = curW * 2, nh = curH * 2;
+        next.width = nw; next.height = nh;
+        const nctx = next.getContext('2d');
+        nctx.imageSmoothingEnabled = true;
+        nctx.imageSmoothingQuality = 'high';
+        nctx.drawImage(cur, 0, 0, nw, nh);
+        cur = next; curW = nw; curH = nh;
+      }
+      ctx.drawImage(cur, 0, 0, outW, outH);
+    } else {
+      ctx.drawImage(source, 0, 0, outW, outH);
+    }
+
+    const fmt = formatEl.value;
+    let outBlob, ext;
+    if (fmt === 'png') {
+      const blob = await new Promise(res => canvas.toBlob(res, 'image/png'));
+      const buf = new Uint8Array(await blob.arrayBuffer());
+      outBlob = new Blob([stampPngDpi(buf, dpi)], { type: 'image/png' });
+      ext = 'png';
+    } else {
+      const quality = parseInt(qEl.value, 10) / 100;
+      const blob = await new Promise(res => canvas.toBlob(res, 'image/jpeg', quality));
+      const buf = new Uint8Array(await blob.arrayBuffer());
+      outBlob = new Blob([stampJpegDpi(buf, dpi)], { type: 'image/jpeg' });
+      ext = 'jpg';
+    }
+    const base = item.file.name.replace(/\.[^.]+$/, '');
+    const name = `${base}_enhanced.${ext}`;
+    return { blob: outBlob, name };
+  }
+
+  // ---------- Per-row download ----------
+  async function downloadOne(item) {
+    if (!isReady(item)) return;
+    item.dlBtn.disabled = true;
+    const origText = item.dlBtn.textContent;
+    item.dlBtn.textContent = 'Saving…';
+    try {
+      const { blob, name } = await buildOutputBlob(item);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = name;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (e) {
+      setGlobalStatus(`Download failed: ${e.message}`, 'err');
+    } finally {
+      item.dlBtn.disabled = false;
+      item.dlBtn.textContent = origText;
+    }
+  }
+
+  // ---------- Download All (zip) ----------
+  downloadAllBtn.onclick = async () => {
+    const ready = items.filter(isReady);
+    if (!ready.length) return;
+
+    if (ready.length === 1) {
+      await downloadOne(ready[0]);
+      return;
+    }
+
+    const origLabel = downloadAllLabel.textContent;
+    downloadAllBtn.disabled = true;
+    downloadAllLabel.textContent = 'Building zip…';
+    setGlobalStatus(`Building zip (${ready.length} images)…`, 'working');
+    setGlobalProgress(0);
+    try {
+      const { zipSync } = await getZip();
+      const filesEntries = {};
+      const usedNames = new Set();
+      for (let i = 0; i < ready.length; i++) {
+        const it = ready[i];
+        downloadAllLabel.textContent = `Encoding ${i + 1}/${ready.length}…`;
+        setGlobalProgress((i + 0.5) / ready.length);
+        const { blob, name } = await buildOutputBlob(it);
+        // ensure unique filenames inside the zip
+        let unique = name; let n = 1;
+        while (usedNames.has(unique)) {
+          const dot = name.lastIndexOf('.');
+          const base = dot >= 0 ? name.slice(0, dot) : name;
+          const ext  = dot >= 0 ? name.slice(dot) : '';
+          unique = `${base}_${n}${ext}`; n++;
+        }
+        usedNames.add(unique);
+        filesEntries[unique] = new Uint8Array(await blob.arrayBuffer());
+      }
+      downloadAllLabel.textContent = 'Zipping…';
+      setGlobalProgress(0.95);
+      // level 0 = store-only (image files are already compressed)
+      const zipped = zipSync(filesEntries, { level: 0 });
+      const blob = new Blob([zipped], { type: 'application/zip' });
+      const ts = (() => {
+        const d = new Date();
+        const pad = n => String(n).padStart(2, '0');
+        return `${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}${pad(d.getHours())}${pad(d.getMinutes())}`;
+      })();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `enhanced-${ts}.zip`;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+      setGlobalStatus(`Saved ${ready.length} images as zip (${fmtBytes(blob.size)}).`, 'done');
+    } catch (e) {
+      setGlobalStatus(`Zip failed: ${e.message}`, 'err');
+    } finally {
+      setGlobalProgress(null);
+      downloadAllBtn.disabled = false;
+      downloadAllLabel.textContent = origLabel;
+      updateGlobalActions();
+    }
+  };
+
+  // ---------- JPEG DPI helpers ----------
+  function readJpegDpi(bytes) {
+    if (bytes[0] !== 0xFF || bytes[1] !== 0xD8) return null;
+    let i = 2;
+    while (i < bytes.length - 1) {
+      if (bytes[i] !== 0xFF) return null;
+      const marker = bytes[i + 1];
+      if (marker === 0xE0) {
+        if (bytes[i+4] === 0x4A && bytes[i+5] === 0x46 && bytes[i+6] === 0x49 && bytes[i+7] === 0x46 && bytes[i+8] === 0x00) {
+          const u = bytes[i + 11];
+          const xden = (bytes[i + 12] << 8) | bytes[i + 13];
+          if (u === 1) return xden;
+          if (u === 2) return Math.round(xden * 2.54);
+        }
+        return null;
+      }
+      const len = (bytes[i + 2] << 8) | bytes[i + 3];
+      i += 2 + len;
+    }
+    return null;
+  }
+  // ---------- PNG DPI helper (pHYs chunk, unit = meters) ----------
+  const PNG_CRC_TABLE = (() => {
+    const t = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+      t[n] = c >>> 0;
+    }
+    return t;
+  })();
+  function pngCrc32(bytes, off, len) {
+    let c = 0xFFFFFFFF;
+    for (let i = 0; i < len; i++) c = PNG_CRC_TABLE[(c ^ bytes[off + i]) & 0xFF] ^ (c >>> 8);
+    return (c ^ 0xFFFFFFFF) >>> 0;
+  }
+  function stampPngDpi(bytes, dpi) {
+    // PNG signature (8 bytes) then IHDR chunk (length 13 + 4 type + 4 crc + 4 length = 25 bytes total).
+    if (bytes.length < 33 || bytes[0] !== 0x89 || bytes[1] !== 0x50) return bytes;
+    const ihdrEnd = 8 + 4 + 4 + 13 + 4; // sig + length + 'IHDR' + data + crc = 33
+    const ppm = Math.round(dpi / 0.0254);
+    const chunk = new Uint8Array(4 + 4 + 9 + 4); // length + type + data + crc
+    const dv = new DataView(chunk.buffer);
+    dv.setUint32(0, 9);                          // data length
+    chunk[4]=0x70; chunk[5]=0x48; chunk[6]=0x59; chunk[7]=0x73; // 'pHYs'
+    dv.setUint32(8, ppm);                        // ppu X
+    dv.setUint32(12, ppm);                       // ppu Y
+    chunk[16] = 1;                               // unit specifier: meters
+    dv.setUint32(17, pngCrc32(chunk, 4, 13));    // CRC over type + data
+    const out = new Uint8Array(bytes.length + chunk.length);
+    out.set(bytes.subarray(0, ihdrEnd), 0);
+    out.set(chunk, ihdrEnd);
+    out.set(bytes.subarray(ihdrEnd), ihdrEnd + chunk.length);
+    return out;
+  }
+
+  function stampJpegDpi(bytes, dpi) {
+    if (bytes[0] !== 0xFF || bytes[1] !== 0xD8) return bytes;
+    if (bytes[2] === 0xFF && bytes[3] === 0xE0 &&
+        bytes[6] === 0x4A && bytes[7] === 0x46 && bytes[8] === 0x49 && bytes[9] === 0x46) {
+      const out = new Uint8Array(bytes);
+      const d = Math.max(1, Math.min(65535, Math.round(dpi)));
+      out[13] = 1;
+      out[14] = (d >> 8) & 0xFF; out[15] = d & 0xFF;
+      out[16] = (d >> 8) & 0xFF; out[17] = d & 0xFF;
+      return out;
+    }
+    return bytes;
+  }
+
+  // ---------- Init ----------
+  updateGlobalActions();
+  updateSummary();
+})();
+</script>
+</body>
+</html>

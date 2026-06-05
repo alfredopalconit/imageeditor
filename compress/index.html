@@ -1,0 +1,613 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Image Compressor</title>
+<script src="../theme.js"></script>
+<link rel="stylesheet" href="../common.css?v=2">
+<style>
+  :root {
+    --savings-grad: linear-gradient(135deg, #e2f1e3, #d4e6fb);
+  }
+  :root[data-theme="dark"] {
+    --savings-grad: linear-gradient(135deg, #1f3818, #1c2c45);
+  }
+
+  body { padding: 16px; }
+  .container { width: 100%; }
+  .badge {
+    display: inline-block;
+    background: var(--good-bg);
+    color: var(--good);
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    margin-bottom: 16px;
+    letter-spacing: 0.3px;
+  }
+
+  .controls {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 16px;
+    margin-top: 16px;
+    padding: 16px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }
+  .control label {
+    display: block;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+    margin-bottom: 6px;
+    font-weight: 600;
+  }
+  .control .value { color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .controls select, .controls input[type=number] { width: 100%; }
+  .controls input[type=range] { width: 100%; }
+  .checkbox-row {
+    display: flex; align-items: center; gap: 8px;
+    font-size: 12px; color: var(--text-2);
+    margin-top: 6px;
+  }
+  .checkbox-row label {
+    text-transform: none; letter-spacing: 0; color: var(--text-2);
+    font-size: 12px; margin: 0; font-weight: 400;
+  }
+
+  .status {
+    margin-top: 12px;
+    padding: 8px 12px;
+    background: var(--accent-bg);
+    border-radius: var(--radius-sm);
+    font-size: 12px;
+    color: var(--accent);
+    display: none;
+  }
+  .status.show { display: block; }
+  .status.working::before {
+    content: '';
+    display: inline-block;
+    width: 10px; height: 10px;
+    border: 2px solid var(--accent);
+    border-top-color: transparent;
+    border-radius: 50%;
+    margin-right: 8px;
+    vertical-align: -1px;
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .results { margin-top: 16px; display: none; }
+  .results.show { display: block; }
+  .compare {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+  @media (max-width: 600px) { .compare { grid-template-columns: 1fr; } }
+
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 14px;
+  }
+  .panel h3 { margin-bottom: 8px; }
+  .panel img {
+    width: 100%; height: auto;
+    border-radius: var(--radius-sm);
+    background: var(--bg);
+    display: block;
+  }
+  .stats { margin-top: 10px; font-size: 12px; color: var(--text-2); }
+  .stats .row { display: flex; justify-content: space-between; padding: 3px 0; }
+  .stats .row span:first-child { color: var(--muted-2); }
+
+  .savings {
+    margin-top: 12px;
+    padding: 12px;
+    background: var(--savings-grad);
+    border-radius: var(--radius);
+    text-align: center;
+    font-size: 13px;
+  }
+  .savings.warn { background: var(--warn-bg); }
+  .savings strong { color: var(--good); font-size: 16px; }
+  .savings.warn strong { color: var(--warn); }
+
+  /* Override common .btn for the big download button — full width */
+  button#downloadBtn {
+    margin-top: 16px;
+    width: 100%;
+    background: var(--accent);
+    color: white;
+    border: 1px solid var(--accent);
+    padding: 10px 20px;
+    border-radius: var(--radius);
+    font: inherit; font-size: 13px; font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+  button#downloadBtn:hover:not(:disabled) { background: var(--accent-hover); }
+  button#downloadBtn:disabled { background: var(--border); border-color: var(--border); cursor: not-allowed; color: var(--muted-2); }
+
+  .err {
+    margin-top: 12px;
+    padding: 10px 12px;
+    background: var(--danger-bg);
+    color: var(--danger);
+    border-radius: var(--radius-sm);
+    font-size: 12px;
+    display: none;
+  }
+  .err.show { display: block; }
+
+  .footer {
+    margin-top: 24px;
+    text-align: center;
+    color: var(--muted-2);
+    font-size: 11px;
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>Image Compressor</h1>
+  <p class="tagline">Drop an image — get a hi-res, web-optimized version. Runs entirely in your browser; nothing uploaded.</p>
+  <span class="badge">MozJPEG · libwebp · libavif · Lanczos3</span>
+
+  <label class="drop" id="dropzone">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+    <p><strong>Drop an image here</strong> or click to choose</p>
+    <p class="hint">JPEG, PNG, WebP, AVIF</p>
+    <input type="file" id="fileInput" accept="image/*">
+  </label>
+
+  <div class="controls">
+    <div class="control">
+      <label>Format</label>
+      <select id="format">
+        <option value="webp" selected>WebP (best balance)</option>
+        <option value="mozjpeg">MozJPEG</option>
+        <option value="avif">AVIF (smallest)</option>
+        <option value="png-lossless">PNG (lossless · OxiPNG)</option>
+        <option value="png-palette">PNG (quantized · imagequant)</option>
+      </select>
+    </div>
+    <div class="control">
+      <label>Quality: <span class="value" id="qualityVal">82</span></label>
+      <input type="range" id="quality" min="40" max="100" value="82">
+    </div>
+    <div class="control">
+      <label>Max width (px)</label>
+      <input type="number" id="maxWidth" value="2400" min="100" max="8000" step="100">
+    </div>
+    <div class="control">
+      <label>Options</label>
+      <div class="checkbox-row">
+        <input type="checkbox" id="stripMeta" checked>
+        <label for="stripMeta">Strip metadata</label>
+      </div>
+      <div class="checkbox-row">
+        <input type="checkbox" id="hqResize" checked>
+        <label for="hqResize">Lanczos3 resize</label>
+      </div>
+    </div>
+  </div>
+
+  <div class="status" id="status"></div>
+  <div class="err" id="err"></div>
+
+  <div class="results" id="results">
+    <div class="compare">
+      <div class="panel">
+        <h3>Original</h3>
+        <img id="origImg" alt="original">
+        <div class="stats" id="origStats"></div>
+      </div>
+      <div class="panel">
+        <h3>Compressed</h3>
+        <img id="compImg" alt="compressed">
+        <div class="stats" id="compStats"></div>
+      </div>
+    </div>
+    <div class="savings" id="savings"></div>
+    <button id="downloadBtn">Download compressed image</button>
+  </div>
+
+  <p class="footer">Uses the same encoders as Google's Squoosh, compiled to WebAssembly.</p>
+</div>
+
+<script type="module">
+const dropzone = document.getElementById('dropzone');
+const fileInput = document.getElementById('fileInput');
+const formatSel = document.getElementById('format');
+const qualityInput = document.getElementById('quality');
+const qualityVal = document.getElementById('qualityVal');
+const maxWidthInput = document.getElementById('maxWidth');
+const stripMeta = document.getElementById('stripMeta');
+const hqResize = document.getElementById('hqResize');
+const results = document.getElementById('results');
+const origImg = document.getElementById('origImg');
+const compImg = document.getElementById('compImg');
+const origStats = document.getElementById('origStats');
+const compStats = document.getElementById('compStats');
+const savings = document.getElementById('savings');
+const downloadBtn = document.getElementById('downloadBtn');
+const err = document.getElementById('err');
+const statusEl = document.getElementById('status');
+
+let currentFile = null;
+let compressedBlob = null;
+let compressedName = '';
+let busy = false;
+let pending = false;
+
+const encoderCache = {};
+async function getEncoder(fmt) {
+  if (encoderCache[fmt]) return encoderCache[fmt];
+  setStatus('Loading ' + fmt + ' encoder…', true);
+  let mod;
+  if (fmt === 'mozjpeg') mod = await import('https://esm.sh/@jsquash/jpeg@1.5.0');
+  else if (fmt === 'webp') mod = await import('https://esm.sh/@jsquash/webp@1.4.0');
+  else if (fmt === 'avif') mod = await import('https://esm.sh/@jsquash/avif@1.3.0');
+  encoderCache[fmt] = mod;
+  return mod;
+}
+
+let resizeMod = null;
+async function getResize() {
+  if (resizeMod) return resizeMod;
+  setStatus('Loading Lanczos3 resizer…', true);
+  resizeMod = await import('https://esm.sh/@jsquash/resize@2.1.0');
+  return resizeMod;
+}
+
+let pngMod = null, oxipngMod = null, imagequantMod = null;
+async function getPng() {
+  if (!pngMod) {
+    setStatus('Loading PNG encoder…', true);
+    pngMod = await import('https://esm.sh/@jsquash/png@3.0.1');
+  }
+  return pngMod;
+}
+async function getOxipng() {
+  if (!oxipngMod) {
+    setStatus('Loading OxiPNG optimizer…', true);
+    oxipngMod = await import('https://esm.sh/@jsquash/oxipng@2.2.0');
+  }
+  return oxipngMod;
+}
+async function getImagequant() {
+  // jSquash doesn't ship imagequant. image-q is the pure-JS alternative
+  // (Wu, NeuQuant, RGBQuant + Floyd–Steinberg dithering). Slower than the
+  // WASM imagequant Squoosh uses, but the output quality is comparable.
+  if (!imagequantMod) {
+    setStatus('Loading image-q palette quantizer…', true);
+    imagequantMod = await import('https://esm.sh/image-q@4.0.0');
+  }
+  return imagequantMod;
+}
+
+function setStatus(msg, working = false) {
+  statusEl.textContent = msg;
+  statusEl.className = 'status show' + (working ? ' working' : '');
+}
+function clearStatus() { statusEl.className = 'status'; }
+function showError(msg) { err.textContent = msg; err.classList.add('show'); }
+function clearError() { err.classList.remove('show'); }
+
+function fmtBytes(b) {
+  if (b < 1024) return b + ' B';
+  if (b < 1024 * 1024) return (b / 1024).toFixed(1) + ' KB';
+  return (b / (1024 * 1024)).toFixed(2) + ' MB';
+}
+
+function refreshQualityVal() {
+  // qualityVal is the <span> inside the label — update its text without
+  // destroying the element so input listeners stay attached.
+  document.getElementById('qualityVal').textContent = qualityInput.value;
+}
+qualityInput.addEventListener('input', () => {
+  refreshQualityVal();
+  scheduleCompress();
+});
+function syncQualityLabel() {
+  const fmt = formatSel.value;
+  const labelEl = qualityInput.closest('.control')?.querySelector('label');
+  if (!labelEl) return;
+  // Rebuild prefix text but reuse the existing #qualityVal element so
+  // refreshQualityVal still finds it.
+  const prefix =
+    fmt === 'png-lossless' ? 'OxiPNG level: ' :
+    fmt === 'png-palette'  ? 'Palette quality: ' :
+                              'Quality: ';
+  labelEl.firstChild && labelEl.firstChild.nodeType === 3
+    ? (labelEl.firstChild.nodeValue = prefix)
+    : labelEl.insertBefore(document.createTextNode(prefix), labelEl.firstChild);
+}
+formatSel.addEventListener('change', () => {
+  syncQualityLabel();
+  scheduleCompress();
+});
+syncQualityLabel();
+maxWidthInput.addEventListener('change', scheduleCompress);
+stripMeta.addEventListener('change', scheduleCompress);
+hqResize.addEventListener('change', scheduleCompress);
+
+let debounceTimer;
+function scheduleCompress() {
+  if (!currentFile) return;
+  clearTimeout(debounceTimer);
+  debounceTimer = setTimeout(() => {
+    if (busy) { pending = true; return; }
+    compress();
+  }, 200);
+}
+
+['dragenter', 'dragover'].forEach(ev => {
+  dropzone.addEventListener(ev, e => {
+    e.preventDefault();
+    dropzone.classList.add('drag');
+  });
+});
+['dragleave', 'drop'].forEach(ev => {
+  dropzone.addEventListener(ev, e => {
+    e.preventDefault();
+    dropzone.classList.remove('drag');
+  });
+});
+dropzone.addEventListener('drop', e => {
+  const file = e.dataTransfer.files[0];
+  if (file) handleFile(file);
+});
+fileInput.addEventListener('change', e => {
+  const file = e.target.files[0];
+  if (file) handleFile(file);
+});
+
+async function handleFile(file) {
+  if (!file.type.startsWith('image/')) {
+    showError('Please drop an image file.');
+    return;
+  }
+  clearError();
+  currentFile = file;
+  origImg.src = URL.createObjectURL(file);
+  await compress();
+}
+
+async function fileToImageData(file) {
+  const bitmap = await createImageBitmap(file);
+  const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(bitmap, 0, 0);
+  const data = ctx.getImageData(0, 0, bitmap.width, bitmap.height);
+  bitmap.close();
+  return data;
+}
+
+async function resizeImageData(imageData, targetW, targetH, useLanczos) {
+  if (imageData.width === targetW && imageData.height === targetH) return imageData;
+  if (useLanczos) {
+    try {
+      const { default: resize } = await getResize();
+      return await resize(imageData, { width: targetW, height: targetH, method: 'lanczos3', fitMethod: 'stretch' });
+    } catch (e) {
+      console.warn('Lanczos failed, falling back to canvas:', e);
+    }
+  }
+  const src = new OffscreenCanvas(imageData.width, imageData.height);
+  src.getContext('2d').putImageData(imageData, 0, 0);
+  const dst = new OffscreenCanvas(targetW, targetH);
+  const dctx = dst.getContext('2d');
+  dctx.imageSmoothingEnabled = true;
+  dctx.imageSmoothingQuality = 'high';
+  dctx.drawImage(src, 0, 0, targetW, targetH);
+  return dctx.getImageData(0, 0, targetW, targetH);
+}
+
+async function encode(imageData, fmt, quality) {
+  const q = quality;
+  if (fmt === 'png-lossless') {
+    // Encode raw PNG via libpng (jSquash), then run OxiPNG to losslessly
+    // shrink the deflate streams. Quality slider maps to OxiPNG level (0–6).
+    const png = await getPng();
+    const oxipng = await getOxipng();
+    const raw = await png.encode(imageData);
+    // Quality 100 → level 6 (slowest, smallest); quality 40 → level 1.
+    const level = Math.max(0, Math.min(6, Math.round((q - 40) / 10)));
+    return await oxipng.optimise(raw, { level, interlace: false });
+  }
+  if (fmt === 'png-palette') {
+    // Lossy palette quantization → PNG → OxiPNG. Best for logos, screenshots,
+    // illustrations; can shrink 60–90% with minor quality loss.
+    const iq = await getImagequant();
+    const png = await getPng();
+    const oxipng = await getOxipng();
+    // Quality slider (40–100) → palette size (8–256). Wu quantizer + F-S dithering.
+    const colors = Math.max(8, Math.min(256, Math.round(8 + (q - 40) * (256 - 8) / 60)));
+    const inPC = iq.utils.PointContainer.fromImageData(imageData);
+    const palette = await iq.buildPalette([inPC], {
+      colorDistanceFormula: 'euclidean',
+      paletteQuantization: 'wuquant',
+      colors,
+    });
+    const outPC = await iq.applyPalette(inPC, palette, {
+      colorDistanceFormula: 'euclidean',
+      imageQuantization: 'floyd-steinberg',
+    });
+    const quantImageData = new ImageData(
+      new Uint8ClampedArray(outPC.toUint8Array()),
+      outPC.getWidth(), outPC.getHeight()
+    );
+    const raw = await png.encode(quantImageData);
+    return await oxipng.optimise(raw, { level: 4, interlace: false });
+  }
+  const mod = await getEncoder(fmt);
+  if (fmt === 'mozjpeg') {
+    return await mod.encode(imageData, {
+      quality: q,
+      baseline: false,
+      arithmetic: false,
+      progressive: true,
+      optimize_coding: true,
+      smoothing: 0,
+      color_space: 3,
+      quant_table: 3,
+      trellis_multipass: true,
+      trellis_opt_zero: true,
+      trellis_opt_table: true,
+      trellis_loops: 2,
+      auto_subsample: true,
+      chroma_subsample: 2,
+      separate_chroma_quality: false,
+      chroma_quality: 75,
+    });
+  }
+  if (fmt === 'webp') {
+    return await mod.encode(imageData, {
+      quality: q,
+      method: 6,
+      sns_strength: 50,
+      filter_strength: 60,
+      filter_sharpness: 0,
+      filter_type: 1,
+      partitions: 0,
+      segments: 4,
+      pass: 10,
+      alpha_compression: 1,
+      alpha_filtering: 1,
+      alpha_quality: 100,
+      lossless: 0,
+      exact: 0,
+      use_sharp_yuv: 1,
+    });
+  }
+  if (fmt === 'avif') {
+    const cqLevel = Math.round(63 - (q / 100) * 63);
+    return await mod.encode(imageData, {
+      cqLevel,
+      cqAlphaLevel: -1,
+      denoiseLevel: 0,
+      tileColsLog2: 0,
+      tileRowsLog2: 0,
+      speed: 4,
+      subsample: 1,
+      chromaDeltaQ: false,
+      sharpness: 0,
+      tune: 0,
+    });
+  }
+  throw new Error('Unknown format: ' + fmt);
+}
+
+async function compress() {
+  if (!currentFile || busy) return;
+  busy = true;
+  clearError();
+  downloadBtn.disabled = true;
+  downloadBtn.textContent = 'Compressing…';
+  const t0 = performance.now();
+
+  try {
+    setStatus('Decoding…', true);
+    let imageData = await fileToImageData(currentFile);
+    const origW = imageData.width;
+    const origH = imageData.height;
+
+    const maxW = parseInt(maxWidthInput.value, 10);
+    const targetW = Math.min(origW, maxW);
+    const targetH = Math.round(origH * (targetW / origW));
+
+    if (targetW !== origW) {
+      setStatus('Resizing ' + origW + '×' + origH + ' → ' + targetW + '×' + targetH + '…', true);
+      imageData = await resizeImageData(imageData, targetW, targetH, hqResize.checked);
+    }
+
+    const fmt = formatSel.value;
+    const q = parseInt(qualityInput.value, 10);
+    setStatus('Encoding ' + fmt.toUpperCase() + ' at quality ' + q + '…', true);
+
+    const buffer = await encode(imageData, fmt, q);
+    const MIME = {
+      mozjpeg:        'image/jpeg',
+      webp:           'image/webp',
+      avif:           'image/avif',
+      'png-lossless': 'image/png',
+      'png-palette':  'image/png',
+    };
+    const EXT = {
+      mozjpeg:        'jpg',
+      webp:           'webp',
+      avif:           'avif',
+      'png-lossless': 'png',
+      'png-palette':  'png',
+    };
+    const mime = MIME[fmt] || 'application/octet-stream';
+    const blob = new Blob([buffer], { type: mime });
+
+    compressedBlob = blob;
+    const ext = EXT[fmt] || fmt;
+    const baseName = currentFile.name.replace(/\.[^.]+$/, '');
+    compressedName = baseName + '-compressed.' + ext;
+    compImg.src = URL.createObjectURL(blob);
+
+    origStats.innerHTML = `
+      <div class="row"><span>Size</span><span>${fmtBytes(currentFile.size)}</span></div>
+      <div class="row"><span>Dimensions</span><span>${origW} × ${origH}</span></div>
+      <div class="row"><span>Type</span><span>${currentFile.type || 'image'}</span></div>
+    `;
+    const elapsed = ((performance.now() - t0) / 1000).toFixed(1);
+    compStats.innerHTML = `
+      <div class="row"><span>Size</span><span>${fmtBytes(blob.size)}</span></div>
+      <div class="row"><span>Dimensions</span><span>${targetW} × ${targetH}</span></div>
+      <div class="row"><span>Type</span><span>${mime}</span></div>
+      <div class="row"><span>Encode time</span><span>${elapsed}s</span></div>
+    `;
+
+    const pct = Math.max(0, Math.round((1 - blob.size / currentFile.size) * 100));
+    const saved = currentFile.size - blob.size;
+    if (saved > 0) {
+      savings.innerHTML = `<strong>${pct}% smaller</strong> &middot; saved ${fmtBytes(saved)}`;
+      savings.classList.remove('warn');
+    } else {
+      savings.innerHTML = `Output is <strong>${Math.abs(pct)}% larger</strong> — try lower quality or smaller max width`;
+      savings.classList.add('warn');
+    }
+
+    results.classList.add('show');
+    downloadBtn.disabled = false;
+    downloadBtn.textContent = 'Download ' + compressedName;
+    clearStatus();
+  } catch (e) {
+    console.error(e);
+    showError(e.message || 'Compression failed.');
+    clearStatus();
+    downloadBtn.disabled = false;
+    downloadBtn.textContent = 'Download compressed image';
+  } finally {
+    busy = false;
+    if (pending) {
+      pending = false;
+      compress();
+    }
+  }
+}
+
+downloadBtn.addEventListener('click', () => {
+  if (!compressedBlob) return;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(compressedBlob);
+  a.download = compressedName;
+  a.click();
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Image Tools</title>
+<script src="theme.js"></script>
+<style>
+  /* Adobe-inspired palette — light defaults, dark overrides via [data-theme="dark"] */
+  :root {
+    --bg: #f0f0f0;
+    --tabbar: #d9d9d9;
+    --tabbar-border: #b0b0b0;
+    --tab-inactive-bg: #ebebeb;   /* just a hair darker than --bg */
+    --tab-text: #999999;
+    --tab-text-active: #1a1a1a;
+    --tab-hover-bg: #e2e2e2;
+    --accent: #1473e6;
+    --toggle-border: #dadada;
+  }
+  :root[data-theme="dark"] {
+    --bg: #1e1e1e;
+    --tabbar: #1a1a1a;
+    --tabbar-border: #0a0a0a;
+    --tab-inactive-bg: #232323;   /* just a hair lighter than --bg */
+    --tab-text: #5a5a5a;
+    --tab-text-active: #f0f0f0;
+    --tab-hover-bg: #2a2a2a;
+    --accent: #2680eb;
+    --toggle-border: #3d3d3d;
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100vh; height: 100dvh; overflow: hidden;
+    background: var(--bg); color: var(--tab-text-active);
+    font-family: "Adobe Clean", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    font-size: 12px;
+  }
+  body { display: flex; flex-direction: column; }
+
+  nav#tabs {
+    display: flex; align-items: flex-end;
+    background: var(--tabbar);
+    border-bottom: 2px solid var(--accent);   /* continuous blue line under the tab strip */
+    padding: 6px 8px 0;
+    flex-shrink: 0;
+    overflow-x: auto; scrollbar-width: thin;
+    min-height: 36px;
+    gap: 2px;
+  }
+  nav#tabs button.tab {
+    position: relative;
+    background: var(--tab-inactive-bg);
+    border: 1px solid var(--tabbar-border);
+    border-bottom: none;
+    border-radius: 7px 7px 0 0;
+    color: var(--tab-text);
+    padding: 6px 16px 7px;
+    font-size: 11px; font-weight: 500;
+    letter-spacing: .06em; text-transform: uppercase;
+    cursor: pointer; font-family: inherit;
+    white-space: nowrap;
+    margin-bottom: 0;
+    transition: background .12s, color .12s;
+    display: flex; align-items: center;
+    line-height: 1;
+  }
+  nav#tabs button.tab:hover {
+    background: var(--tab-hover-bg);
+    color: var(--tab-text-active);
+  }
+  nav#tabs button.tab.active {
+    background: var(--bg);                    /* same as content area — merges with it */
+    color: var(--tab-text-active);
+    font-weight: 600;
+    z-index: 1;
+    border: 2px solid var(--accent);          /* blue outline on left / top / right */
+    border-bottom: none;                      /* bottom is "open" into the content */
+    margin-bottom: -2px;                      /* overlap the bar's blue line so it disappears under the tab */
+    padding: 5px 15px 7px;                    /* compensate for the +1px borders so text doesn't shift */
+  }
+
+  button#theme-toggle {
+    margin-left: auto; align-self: center;
+    background: transparent; border: 1px solid transparent;
+    color: var(--tab-text); cursor: pointer;
+    width: 26px; height: 26px; border-radius: 3px;
+    display: inline-flex; align-items: center; justify-content: center;
+    margin-right: 6px; flex-shrink: 0;
+    transition: background .12s, border-color .12s, color .12s;
+  }
+  button#theme-toggle:hover {
+    background: var(--tab-hover-bg);
+    color: var(--tab-text-active);
+    border-color: var(--toggle-border);
+  }
+  button#theme-toggle svg { width: 14px; height: 14px; }
+  :root[data-theme="dark"] #theme-icon-moon { display: none; }
+  :root[data-theme="dark"] #theme-icon-sun  { display: inline; }
+  #theme-icon-moon { display: inline; }
+  #theme-icon-sun  { display: none; }
+
+  main {
+    flex: 1; min-height: 0; position: relative;
+    background: var(--bg);
+  }
+  iframe.tool {
+    position: absolute; inset: 0;
+    width: 100%; height: 100%;
+    border: 0; display: none;
+    background: var(--bg);
+  }
+  iframe.tool.active { display: block; }
+</style>
+</head>
+<body>
+  <nav id="tabs">
+    <button class="tab active" data-tool="edit">Editor</button>
+    <button class="tab" data-tool="compress">Compress</button>
+    <button class="tab" data-tool="enhance">Upscale</button>
+    <button class="tab" data-tool="convert">Format</button>
+    <button class="tab" data-tool="imagetopdf">Image to PDF</button>
+    <button class="tab" data-tool="removebg">Remove BG</button>
+    <button class="tab" data-tool="dewatermark">Remove Gemini Watermark</button>
+    <button class="tab" data-tool="meta">Remove Metadata</button>
+    <button id="theme-toggle" title="Toggle light / dark theme" aria-label="Toggle theme">
+      <svg id="theme-icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+      </svg>
+      <svg id="theme-icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="4"></circle>
+        <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path>
+      </svg>
+    </button>
+  </nav>
+  <main>
+    <iframe class="tool active" data-tool="edit" src="edit/index.html"></iframe>
+    <iframe class="tool" data-tool="compress" data-src="compress/index.html"></iframe>
+    <iframe class="tool" data-tool="enhance" data-src="enhance/index.html"></iframe>
+    <iframe class="tool" data-tool="convert" data-src="convert/index.html"></iframe>
+    <iframe class="tool" data-tool="imagetopdf" data-src="imagetopdf/index.html"></iframe>
+    <iframe class="tool" data-tool="removebg" data-src="removebg/index.html"></iframe>
+    <iframe class="tool" data-tool="dewatermark" data-src="dewatermark/index.html"></iframe>
+    <iframe class="tool" data-tool="meta" data-src="meta/index.html"></iframe>
+  </main>
+<script>
+  const tabs = document.querySelectorAll('nav#tabs .tab');
+  const frames = document.querySelectorAll('main iframe.tool');
+
+  tabs.forEach(btn => {
+    btn.addEventListener('click', () => {
+      const target = btn.dataset.tool;
+      tabs.forEach(t => t.classList.toggle('active', t === btn));
+      frames.forEach(f => {
+        const isTarget = f.dataset.tool === target;
+        if (isTarget && !f.src && f.dataset.src) f.src = f.dataset.src;
+        f.classList.toggle('active', isTarget);
+      });
+    });
+  });
+
+  document.getElementById('theme-toggle').addEventListener('click', () => {
+    const cur = document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+    const next = cur === 'light' ? 'dark' : 'light';
+    document.documentElement.setAttribute('data-theme', next);
+    localStorage.setItem('webtools.theme', next);
+  });
+</script>
+</body>
+</html>

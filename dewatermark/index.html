@@ -1,0 +1,501 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Remove Gemini Watermark</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="../theme.js"></script>
+<link rel="stylesheet" href="../common.css?v=2">
+<style>
+  body { padding: 16px; }
+
+  #status {
+    padding: 10px 14px; background: var(--panel); border: 1px solid var(--border);
+    border-radius: var(--radius); margin-bottom: 12px; font-size: 12px;
+  }
+  #status.ready { background: var(--accent-bg); border-color: var(--accent); }
+  #status.error { background: var(--danger-bg); border-color: var(--danger); color: var(--danger); }
+  #status .bar { height: 4px; background: var(--panel-2); border-radius: 2px; margin-top: 8px; overflow: hidden; }
+  #status .bar > div { height: 100%; background: var(--accent); width: 0%; transition: width .2s; }
+
+  #drop {
+    display: block; border: 2px dashed var(--border-strong); border-radius: var(--radius);
+    padding: 48px 20px; text-align: center;
+    background: var(--panel); cursor: pointer; transition: all .15s;
+  }
+  #drop.disabled { opacity: .4; cursor: not-allowed; pointer-events: none; }
+  #drop:hover, #drop.over { border-color: var(--accent); background: var(--accent-bg); }
+  #drop strong { color: var(--accent); }
+  #drop p { margin: 0; color: var(--muted); }
+  #drop input { display: none; }
+
+  ul#queue { list-style: none; padding: 0; margin: 16px 0 0; }
+  li.item {
+    display: flex; align-items: center; gap: 12px;
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 10px; margin-bottom: 8px;
+  }
+  li.item img.thumb {
+    width: 48px; height: 48px; object-fit: cover;
+    border-radius: var(--radius-sm); background: var(--panel-2);
+  }
+  li.item .meta { flex: 1; min-width: 0; }
+  li.item .name { font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  li.item .stat { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  li.item.done .stat { color: var(--good); }
+  li.item.error .stat { color: var(--danger); }
+  li.item a.dl {
+    padding: 6px 12px; background: var(--accent); color: white;
+    text-decoration: none; border-radius: var(--radius-sm);
+    font-size: 12px; font-weight: 600;
+  }
+  li.item a.dl:hover { background: var(--accent-hover); }
+
+  .actions { margin-top: 12px; text-align: right; }
+  button#allzip {
+    padding: 8px 14px; background: var(--accent); color: white;
+    border: 1px solid var(--accent); border-radius: var(--radius-sm);
+    font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+  }
+  button#allzip:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+  button#allzip:disabled { opacity: .4; cursor: not-allowed; }
+
+  .spinner {
+    display: inline-block; width: 12px; height: 12px;
+    border: 2px solid var(--panel-2);
+    border-top-color: var(--accent); border-radius: 50%;
+    animation: spin 0.7s linear infinite;
+    vertical-align: middle; margin-right: 6px;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  details summary { cursor: pointer; color: var(--muted); font-size: 12px; margin-top: 16px; }
+  details p { font-size: 12px; color: var(--muted); margin: 6px 0 0; }
+</style>
+</head>
+<body>
+  <h1>Remove Gemini Watermark</h1>
+  <p class="lede">Removes the Gemini sparkle from the bottom-right of AI-generated images. Runs entirely in your browser — nothing uploaded.</p>
+
+  <div id="status"><span class="spinner"></span><span id="statusText">Loading model (~200&nbsp;MB, first visit only)…</span><div class="bar"><div id="bar"></div></div></div>
+
+  <label id="drop" class="drop disabled" for="picker">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+    <p><strong>Drop images here</strong> or click to choose</p>
+    <p class="hint">PNG · JPG · WEBP</p>
+    <input id="picker" type="file" accept="image/*" multiple>
+  </label>
+
+  <ul id="queue"></ul>
+  <div class="actions"><button id="allzip" disabled>Download all (ZIP)</button></div>
+
+  <details>
+    <summary>How does this work?</summary>
+    <p>Your browser downloads the LaMa neural inpainting model (208&nbsp;MB) once and caches it. Each image is cropped to a 512&nbsp;px window around the watermark, the sparkle area is masked, LaMa fills in the hole, and only the masked pixels are pasted back. Original dimensions and image bytes outside the watermark are preserved.</p>
+  </details>
+
+<script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.19.2/dist/ort.min.js"></script>
+<script>
+const MODEL_URL = "https://huggingface.co/Carve/LaMa-ONNX/resolve/main/lama_fp32.onnx";
+const CACHE_NAME = "dewatermark-model-v1";
+// This LaMa export has fixed 512x512 input — keep CROP and MODEL_SIZE in sync.
+const MODEL_SIZE = 512;
+const CROP = 512;
+
+const statusEl = document.getElementById('status');
+const statusText = document.getElementById('statusText');
+const bar = document.getElementById('bar');
+const drop = document.getElementById('drop');
+const picker = document.getElementById('picker');
+const queue = document.getElementById('queue');
+const zipBtn = document.getElementById('allzip');
+const cleaned = [];
+let session = null;
+
+ort.env.wasm.wasmPaths = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.19.2/dist/";
+ort.env.wasm.numThreads = Math.min(4, (navigator.hardwareConcurrency || 4));
+
+async function fetchModelWithProgress(url) {
+  // Try cache first
+  let cache = null;
+  try { cache = await caches.open(CACHE_NAME); } catch (_) {}
+  if (cache) {
+    const hit = await cache.match(url);
+    if (hit) {
+      statusText.textContent = "Loading cached model…";
+      bar.style.width = '100%';
+      return await hit.arrayBuffer();
+    }
+  }
+
+  const res = await fetch(url);
+  if (!res.ok) throw new Error('Model fetch failed: ' + res.status);
+  const total = parseInt(res.headers.get('content-length') || '0', 10);
+  const reader = res.body.getReader();
+  const chunks = [];
+  let received = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    received += value.length;
+    if (total) {
+      const pct = (received / total) * 100;
+      bar.style.width = pct.toFixed(1) + '%';
+      statusText.textContent = `Downloading model… ${(received/1048576).toFixed(0)} / ${(total/1048576).toFixed(0)} MB`;
+    } else {
+      statusText.textContent = `Downloading model… ${(received/1048576).toFixed(0)} MB`;
+    }
+  }
+  const buf = new Uint8Array(received);
+  let off = 0;
+  for (const c of chunks) { buf.set(c, off); off += c.length; }
+  if (cache) {
+    try { await cache.put(url, new Response(buf, { headers: { 'Content-Length': received } })); } catch (_) {}
+  }
+  return buf.buffer;
+}
+
+(async () => {
+  try {
+    const buf = await fetchModelWithProgress(MODEL_URL);
+    statusText.textContent = "Initialising model…";
+    bar.style.width = '100%';
+    session = await ort.InferenceSession.create(buf, { executionProviders: ['wasm'] });
+    statusEl.classList.add('ready');
+    statusText.innerHTML = `Ready. <small style="color:var(--muted);font-weight:400">Inputs: ${session.inputNames.join(', ')} → ${session.outputNames.join(', ')}</small>`;
+    statusEl.querySelector('.spinner').style.display = 'none';
+    statusEl.querySelector('.bar').style.display = 'none';
+    drop.classList.remove('disabled');
+  } catch (e) {
+    statusEl.classList.add('error');
+    statusText.textContent = "Failed to load model: " + e.message;
+    statusEl.querySelector('.spinner').style.display = 'none';
+    console.error(e);
+  }
+})();
+
+['dragenter','dragover'].forEach(ev =>
+  drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave','drop'].forEach(ev =>
+  drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', e => addFiles(e.dataTransfer.files));
+picker.addEventListener('change', e => addFiles(e.target.files));
+
+function addFiles(fileList) {
+  if (!session) return;
+  Array.from(fileList).filter(f => f.type.startsWith('image/')).forEach(processFile);
+}
+
+function loadImage(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    // Keep the blob URL alive after onload so img.src stays usable for the
+    // thumbnail in the queue row. (Revoking on success broke the thumb.)
+    img.onload = () => resolve(img);
+    img.onerror = e => { URL.revokeObjectURL(url); reject(e); };
+    img.src = url;
+  });
+}
+
+function makeCanvas(w, h) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  return c;
+}
+
+function findSparkle(cropCanvas, W, H, cx0, cy0, scale) {
+  const cw = cropCanvas.width, ch = cropCanvas.height;
+  const imgData = cropCanvas.getContext('2d').getImageData(0, 0, cw, ch);
+  const d = imgData.data;
+
+  // Build grayscale + 30px box-blur for local contrast
+  const gray = new Float32Array(cw * ch);
+  for (let i = 0, j = 0; i < d.length; i += 4, j++)
+    gray[j] = (d[i] + d[i+1] + d[i+2]) / 3;
+
+  // Box blur via prefix sums
+  const blur = new Float32Array(cw * ch);
+  const r = 30;
+  const cs = new Float32Array((ch + 1) * (cw + 1));
+  for (let y = 0; y < ch; y++)
+    for (let x = 0; x < cw; x++)
+      cs[(y+1)*(cw+1)+(x+1)] = gray[y*cw+x] + cs[y*(cw+1)+(x+1)] + cs[(y+1)*(cw+1)+x] - cs[y*(cw+1)+x];
+  for (let y = 0; y < ch; y++) {
+    const y0b = Math.max(0, y-r), y1b = Math.min(ch, y+r+1);
+    for (let x = 0; x < cw; x++) {
+      const x0b = Math.max(0, x-r), x1b = Math.min(cw, x+r+1);
+      const area = (y1b-y0b)*(x1b-x0b);
+      blur[y*cw+x] = (cs[y1b*(cw+1)+x1b] - cs[y0b*(cw+1)+x1b] - cs[y1b*(cw+1)+x0b] + cs[y0b*(cw+1)+x0b]) / area;
+    }
+  }
+
+  // Local contrast = gray - blur; find centroid of top 0.5%
+  const contrast = new Float32Array(cw * ch);
+  for (let i = 0; i < contrast.length; i++) contrast[i] = gray[i] - blur[i];
+  const sorted = Float32Array.from(contrast).sort();
+  const thresh = sorted[Math.floor(sorted.length * 0.995)];
+  let sx = 0, sy = 0, n = 0;
+  for (let y = 0; y < ch; y++)
+    for (let x = 0; x < cw; x++)
+      if (contrast[y*cw+x] >= thresh) { sx += x; sy += y; n++; }
+
+  if (n >= 5) return [sx / n, sy / n];
+  // Fallback to hardcoded offset
+  return [W - 176 * scale - cx0, H - 162 * scale - cy0];
+}
+
+function buildMaskCanvas(cw, ch, scale, cx, cy) {
+  // Star + halo mask
+  const c = makeCanvas(cw, ch);
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = 'black';
+  ctx.fillRect(0, 0, cw, ch);
+  ctx.fillStyle = 'white';
+  // Halo circle
+  ctx.beginPath();
+  ctx.arc(cx, cy, 85 * scale, 0, Math.PI * 2);
+  ctx.fill();
+  // 4-pointed star
+  const Rout = 80 * scale, Rin = 24 * scale;
+  ctx.beginPath();
+  for (let i = 0; i < 8; i++) {
+    const a = -Math.PI / 2 + i * (Math.PI / 4);
+    const r = (i % 2 === 0) ? Rout : Rin;
+    const x = cx + r * Math.cos(a);
+    const y = cy + r * Math.sin(a);
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+  ctx.fill();
+  return c;
+}
+
+function imageDataToCHWFloat32(imageData) {
+  // Convert RGBA HxWx4 uint8 -> CHW [3, H, W] float32 normalized 0..1
+  const { data, width, height } = imageData;
+  const out = new Float32Array(3 * width * height);
+  const plane = width * height;
+  for (let i = 0, j = 0; i < data.length; i += 4, j++) {
+    out[j] = data[i] / 255;
+    out[j + plane] = data[i + 1] / 255;
+    out[j + 2 * plane] = data[i + 2] / 255;
+  }
+  return out;
+}
+
+function maskCanvasToCHWFloat32(canvas) {
+  // Single channel [1, H, W] float32, 0 or 1
+  const ctx = canvas.getContext('2d');
+  const { data, width, height } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const out = new Float32Array(width * height);
+  for (let i = 0, j = 0; i < data.length; i += 4, j++) {
+    out[j] = data[i] > 127 ? 1 : 0;
+  }
+  return out;
+}
+
+function chwFloat32ToCanvas(arr, width, height) {
+  const c = makeCanvas(width, height);
+  const ctx = c.getContext('2d');
+  const id = ctx.createImageData(width, height);
+  const plane = width * height;
+  for (let j = 0, i = 0; j < plane; j++, i += 4) {
+    id.data[i]     = Math.max(0, Math.min(255, Math.round(arr[j] * 255)));
+    id.data[i + 1] = Math.max(0, Math.min(255, Math.round(arr[j + plane] * 255)));
+    id.data[i + 2] = Math.max(0, Math.min(255, Math.round(arr[j + 2 * plane] * 255)));
+    id.data[i + 3] = 255;
+  }
+  ctx.putImageData(id, 0, 0);
+  return c;
+}
+
+async function inpaint(cropCanvas, maskCanvas) {
+  const W = cropCanvas.width, H = cropCanvas.height;
+
+  // Model has fixed MODEL_SIZE input — resize the crop and mask if needed.
+  let imgC = cropCanvas, mskC = maskCanvas;
+  if (W !== MODEL_SIZE || H !== MODEL_SIZE) {
+    imgC = makeCanvas(MODEL_SIZE, MODEL_SIZE);
+    imgC.getContext('2d').drawImage(cropCanvas, 0, 0, MODEL_SIZE, MODEL_SIZE);
+    mskC = makeCanvas(MODEL_SIZE, MODEL_SIZE);
+    const mctx = mskC.getContext('2d');
+    mctx.imageSmoothingEnabled = false;
+    mctx.fillStyle = 'black';
+    mctx.fillRect(0, 0, MODEL_SIZE, MODEL_SIZE);
+    mctx.drawImage(maskCanvas, 0, 0, MODEL_SIZE, MODEL_SIZE);
+  }
+
+  const imgData = imgC.getContext('2d').getImageData(0, 0, MODEL_SIZE, MODEL_SIZE);
+  const imgTensor = new ort.Tensor('float32', imageDataToCHWFloat32(imgData), [1, 3, MODEL_SIZE, MODEL_SIZE]);
+  const maskTensor = new ort.Tensor('float32', maskCanvasToCHWFloat32(mskC), [1, 1, MODEL_SIZE, MODEL_SIZE]);
+
+  const feeds = {};
+  feeds[session.inputNames[0]] = imgTensor;
+  feeds[session.inputNames[1]] = maskTensor;
+  const results = await session.run(feeds);
+  const out = results[session.outputNames[0]];
+
+  // The Carve LaMa model outputs in 0..255 range for some exports — normalize either way
+  let arr = out.data;
+  let max = 0;
+  const sampleN = Math.min(arr.length, 10000);
+  const step = Math.max(1, Math.floor(arr.length / sampleN));
+  for (let k = 0; k < arr.length; k += step) if (arr[k] > max) max = arr[k];
+  if (max > 2) {
+    const norm = new Float32Array(arr.length);
+    for (let k = 0; k < arr.length; k++) norm[k] = arr[k] / 255;
+    arr = norm;
+  }
+
+  let resultCanvas = chwFloat32ToCanvas(arr, MODEL_SIZE, MODEL_SIZE);
+  if (W !== MODEL_SIZE || H !== MODEL_SIZE) {
+    const back = makeCanvas(W, H);
+    back.getContext('2d').drawImage(resultCanvas, 0, 0, W, H);
+    resultCanvas = back;
+  }
+  return resultCanvas;
+}
+
+function applyMaskAlpha(srcCanvas, maskCanvas) {
+  // Returns a canvas with srcCanvas's pixels kept only where maskCanvas is white.
+  const W = srcCanvas.width, H = srcCanvas.height;
+  const sd = srcCanvas.getContext('2d').getImageData(0, 0, W, H);
+  const md = maskCanvas.getContext('2d').getImageData(0, 0, W, H);
+  for (let i = 0; i < sd.data.length; i += 4) {
+    if (md.data[i] <= 127) sd.data[i + 3] = 0;
+  }
+  const out = makeCanvas(W, H);
+  out.getContext('2d').putImageData(sd, 0, 0);
+  return out;
+}
+
+async function processFile(file) {
+  const li = document.createElement('li');
+  li.className = 'item';
+  li.innerHTML = `
+    <img class="thumb" alt="">
+    <div class="meta">
+      <div class="name"></div>
+      <div class="stat"><span class="spinner"></span>Cleaning…</div>
+    </div>
+  `;
+  li.querySelector('.name').textContent = file.name;
+  queue.appendChild(li);
+
+  try {
+    const img = await loadImage(file);
+    li.querySelector('img.thumb').src = img.src;
+    const W = img.naturalWidth, H = img.naturalHeight;
+
+    // Crop window around watermark (bottom-right)
+    const cx0 = Math.max(0, W - CROP);
+    const cy0 = Math.max(0, H - CROP);
+    const cw = W - cx0, ch = H - cy0;
+    const cropCanvas = makeCanvas(cw, ch);
+    cropCanvas.getContext('2d').drawImage(img, cx0, cy0, cw, ch, 0, 0, cw, ch);
+
+    const scale = Math.max(W, H) / 2048;
+    const [cx, cy] = findSparkle(cropCanvas, W, H, cx0, cy0, scale);
+    const maskCanvas = buildMaskCanvas(cw, ch, scale, cx, cy);
+
+    const t0 = performance.now();
+    const cleanedCrop = await inpaint(cropCanvas, maskCanvas);
+    const dt = ((performance.now() - t0) / 1000).toFixed(1);
+
+    // Composite back into the full image — only the masked pixels, so original
+    // detail outside the watermark is preserved (important when the crop was
+    // resized to feed the fixed-size model).
+    const finalCanvas = makeCanvas(W, H);
+    const fctx = finalCanvas.getContext('2d');
+    fctx.drawImage(img, 0, 0);
+    fctx.drawImage(applyMaskAlpha(cleanedCrop, maskCanvas), cx0, cy0);
+
+    const blob = await new Promise(r => finalCanvas.toBlob(r, 'image/png'));
+    const url = URL.createObjectURL(blob);
+    const outName = file.name.replace(/(\.[^.]+)?$/, '_clean.png');
+
+    li.classList.add('done');
+    li.querySelector('.stat').textContent = `Done in ${dt}s · ${W}×${H}`;
+    const a = document.createElement('a');
+    a.className = 'dl'; a.href = url; a.download = outName; a.textContent = 'Download';
+    li.appendChild(a);
+    cleaned.push({ name: outName, blob });
+    zipBtn.disabled = false;
+  } catch (e) {
+    console.error(e);
+    li.classList.add('error');
+    li.querySelector('.stat').textContent = 'Failed: ' + e.message;
+  }
+}
+
+zipBtn.addEventListener('click', async () => {
+  zipBtn.disabled = true;
+  const orig = zipBtn.textContent;
+  zipBtn.textContent = 'Bundling…';
+  const zip = await buildZipStore(cleaned);
+  const url = URL.createObjectURL(zip);
+  const a = document.createElement('a');
+  a.href = url; a.download = 'dewatermarked.zip'; a.click();
+  zipBtn.disabled = false;
+  zipBtn.textContent = orig;
+});
+
+// Store-only ZIP builder (no compression — PNGs are already compressed)
+async function buildZipStore(items) {
+  const enc = new TextEncoder();
+  const chunks = [];
+  const central = [];
+  let offset = 0;
+  const crc32Table = (() => {
+    const t = new Uint32Array(256);
+    for (let i = 0; i < 256; i++) {
+      let c = i;
+      for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+      t[i] = c >>> 0;
+    } return t;
+  })();
+  const crc32 = u8 => {
+    let c = 0xFFFFFFFF;
+    for (let i = 0; i < u8.length; i++) c = (c >>> 8) ^ crc32Table[(c ^ u8[i]) & 0xFF];
+    return (c ^ 0xFFFFFFFF) >>> 0;
+  };
+  for (const it of items) {
+    const data = new Uint8Array(await it.blob.arrayBuffer());
+    const nameBytes = enc.encode(it.name);
+    const crc = crc32(data);
+    const size = data.length;
+    const lh = new Uint8Array(30 + nameBytes.length);
+    const dv = new DataView(lh.buffer);
+    dv.setUint32(0, 0x04034b50, true); dv.setUint16(4, 20, true); dv.setUint16(6, 0, true);
+    dv.setUint16(8, 0, true); dv.setUint16(10, 0, true); dv.setUint16(12, 0, true);
+    dv.setUint32(14, crc, true); dv.setUint32(18, size, true); dv.setUint32(22, size, true);
+    dv.setUint16(26, nameBytes.length, true); dv.setUint16(28, 0, true);
+    lh.set(nameBytes, 30);
+    chunks.push(lh, data);
+    const ch = new Uint8Array(46 + nameBytes.length);
+    const cv = new DataView(ch.buffer);
+    cv.setUint32(0, 0x02014b50, true); cv.setUint16(4, 20, true); cv.setUint16(6, 20, true);
+    cv.setUint16(8, 0, true); cv.setUint16(10, 0, true); cv.setUint16(12, 0, true); cv.setUint16(14, 0, true);
+    cv.setUint32(16, crc, true); cv.setUint32(20, size, true); cv.setUint32(24, size, true);
+    cv.setUint16(28, nameBytes.length, true); cv.setUint16(30, 0, true); cv.setUint16(32, 0, true);
+    cv.setUint16(34, 0, true); cv.setUint16(36, 0, true); cv.setUint32(38, 0, true);
+    cv.setUint32(42, offset, true); ch.set(nameBytes, 46);
+    central.push(ch);
+    offset += lh.length + data.length;
+  }
+  const cdSize = central.reduce((s, c) => s + c.length, 0);
+  const cdOffset = offset;
+  for (const c of central) chunks.push(c);
+  const eocd = new Uint8Array(22);
+  const ev = new DataView(eocd.buffer);
+  ev.setUint32(0, 0x06054b50, true); ev.setUint16(4, 0, true); ev.setUint16(6, 0, true);
+  ev.setUint16(8, items.length, true); ev.setUint16(10, items.length, true);
+  ev.setUint32(12, cdSize, true); ev.setUint32(16, cdOffset, true); ev.setUint16(20, 0, true);
+  chunks.push(eocd);
+  return new Blob(chunks, { type: 'application/zip' });
+}
+</script>
+</body>
+</html>

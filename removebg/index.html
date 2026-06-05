@@ -1,0 +1,881 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Remove Background</title>
+<script src="../theme.js"></script>
+<link rel="stylesheet" href="../common.css?v=2">
+<style>
+  :root { --checker-1: #d8d8d8; --checker-2: #ffffff; }
+  :root[data-theme="dark"] { --checker-1: #2a2a2a; --checker-2: #1e1e1e; }
+  body.app-shell .drop { flex-shrink: 0; }
+
+  .editor {
+    display: none; flex: 1; min-height: 0; gap: 12px;
+    grid-template-columns: 1fr 280px;
+  }
+  .editor.show { display: grid; }
+  @media (max-width: 820px) { .editor { grid-template-columns: 1fr; overflow-y: auto; } }
+
+  .canvas-pane {
+    background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 12px; display: flex; flex-direction: column; min-height: 0;
+  }
+  .pane-head {
+    margin: 0 0 8px; display: flex; justify-content: space-between; align-items: center;
+    font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600;
+  }
+  .pane-head .pix { color: var(--text); text-transform: none; letter-spacing: 0; font-weight: 500; font-size: 11px; }
+  .frame {
+    flex: 1; min-height: 0; border-radius: var(--radius-sm); border: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: center; overflow: hidden;
+    background-image:
+      linear-gradient(45deg, var(--checker-1) 25%, transparent 25%),
+      linear-gradient(-45deg, var(--checker-1) 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, var(--checker-1) 75%),
+      linear-gradient(-45deg, transparent 75%, var(--checker-1) 75%);
+    background-size: 16px 16px;
+    background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+    background-color: var(--checker-2);
+    position: relative;
+  }
+  .frame canvas {
+    max-width: 100%; max-height: 100%; display: block;
+    /* Drop shadow so the canvas edges are clearly visible against the
+       surrounding frame — even when the cutout has a transparent BG. */
+    box-shadow:
+      0 8px 28px rgba(0,0,0,0.55),
+      0 0 0 1px rgba(255,255,255,0.10);
+  }
+  .frame canvas.cutout-active { cursor: crosshair; }
+  .actions { margin-top: 10px; display: flex; gap: 8px; align-items: center; flex-shrink: 0; }
+  .progress { margin-top: 10px; height: 4px; background: var(--panel-2); border-radius: 2px; overflow: hidden; display: none; }
+  .progress.show { display: block; }
+  .progress > div { height: 100%; background: var(--accent); width: 0%; transition: width .15s; }
+  .status { margin-top: 6px; min-height: 14px; font-size: 12px; color: var(--muted); }
+
+  /* Right side: tabs + tab content */
+  .tools-pane { display: flex; flex-direction: column; min-height: 0; gap: 8px; }
+  .tabs-row {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px;
+    background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 4px;
+  }
+  .tab-btn {
+    background: transparent; border: 0; color: var(--muted);
+    padding: 6px 4px; font: inherit; font-size: 11px; font-weight: 600;
+    text-transform: uppercase; letter-spacing: .04em;
+    cursor: pointer; border-radius: var(--radius-sm);
+  }
+  .tab-btn:hover { background: var(--panel-2); color: var(--text); }
+  .tab-btn.active { background: var(--accent); color: #fff; }
+
+  .tab-panel {
+    background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 12px; flex: 1; overflow-y: auto;
+    display: none;
+  }
+  .tab-panel.active { display: block; }
+  .tab-panel h3 {
+    margin: 0 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em;
+    color: var(--muted); font-weight: 600;
+  }
+  .tab-panel .desc { font-size: 11px; color: var(--muted); margin: 0 0 10px; line-height: 1.4; }
+
+  .row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 12px; }
+  .row label { flex: 1; color: var(--text); }
+  .row .val { font-variant-numeric: tabular-nums; color: var(--accent); font-weight: 600; min-width: 32px; text-align: right; }
+  .row input[type="range"] { flex: 2; accent-color: var(--accent); }
+  .row input[type="color"] { width: 32px; height: 28px; padding: 1px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel-2); cursor: pointer; }
+  .row select { flex: 2; }
+
+  .seg {
+    display: inline-flex; background: var(--panel-2); border: 1px solid var(--border);
+    border-radius: var(--radius-sm); padding: 2px; gap: 1px; width: 100%;
+  }
+  .seg button {
+    background: transparent; border: 0; color: var(--muted); flex: 1;
+    padding: 4px 8px; font: inherit; font-size: 12px; cursor: pointer; border-radius: 2px;
+  }
+  .seg button.active { background: var(--accent); color: #fff; }
+
+  .bg-swatches {
+    display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; margin-top: 6px;
+  }
+  .bg-swatches button {
+    width: 100%; aspect-ratio: 1; border: 1px solid var(--border); border-radius: 4px;
+    cursor: pointer; padding: 0;
+  }
+  .bg-swatches button:hover { transform: scale(1.05); }
+
+  .bg-photo-pick {
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+    width: 100%; padding: 14px; border: 1.5px dashed var(--border); border-radius: var(--radius);
+    background: var(--panel-2); color: var(--muted); cursor: pointer; font-size: 12px;
+  }
+  .bg-photo-pick:hover { border-color: var(--accent); color: var(--text); }
+  .bg-photo-thumb {
+    width: 100%; aspect-ratio: 16/9; border-radius: var(--radius-sm); border: 1px solid var(--border);
+    background-size: cover; background-position: center; margin-top: 6px;
+  }
+
+  .panel-actions { display: flex; gap: 6px; margin-top: 8px; }
+  .panel-actions button {
+    flex: 1; font-size: 11px; padding: 6px;
+  }
+  .panel-info {
+    margin-top: 12px; padding: 8px 10px;
+    background: var(--accent-bg); border-left: 3px solid var(--accent);
+    border-radius: 2px; font-size: 11px; color: var(--text); line-height: 1.4;
+  }
+
+  /* Crop overlay (sits over #display, in the same frame) */
+  #cropOverlay {
+    position: absolute; inset: 0;
+    background: rgba(0,0,0,0.45);
+    cursor: crosshair;
+  }
+  #cropRect {
+    position: absolute; box-sizing: border-box;
+    border: 1.5px dashed #fff;
+    box-shadow: 0 0 0 9999px rgba(0,0,0,0.0);
+    background: transparent;
+    pointer-events: none;
+  }
+</style>
+</head>
+<body class="app-shell">
+  <header class="app-header">
+    <h1>Remove Background</h1>
+    <p>Drop an image — the background is removed in your browser via an on-device ML model (~25 MB on first run). Then refine the cutout, swap the background, add effects, and tweak colour.</p>
+  </header>
+
+  <label class="drop" id="drop">
+    <input type="file" id="file" accept="image/*">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+    <p><strong>Drop an image here</strong> or click to choose</p>
+    <p class="hint">PNG, JPEG, WebP</p>
+  </label>
+
+  <div class="editor" id="editor">
+    <div class="canvas-pane">
+      <div class="pane-head">
+        <span>Result</span>
+        <span class="pix" id="pix">—</span>
+      </div>
+      <div class="frame" id="frame">
+        <canvas id="display"></canvas>
+        <canvas id="brushCursor" style="position:absolute; pointer-events:none; display:none;"></canvas>
+        <div id="cropOverlay" style="display:none;">
+          <div id="cropRect"></div>
+        </div>
+      </div>
+      <div class="actions">
+        <button class="btn" id="undoBtn" title="Undo (Cmd/Ctrl+Z)" disabled>↶</button>
+        <button class="btn" id="redoBtn" title="Redo (Cmd/Ctrl+Shift+Z)" disabled>↷</button>
+        <span style="flex:1;"></span>
+        <button class="btn primary" id="downloadBtn" disabled>Download PNG</button>
+        <button class="btn" id="resetBtn">Choose another</button>
+      </div>
+      <div class="progress" id="progress"><div id="progressBar"></div></div>
+      <div class="status" id="status"></div>
+    </div>
+
+    <div class="tools-pane">
+      <div class="tabs-row">
+        <button class="tab-btn active" data-tab="cutout">Cutout</button>
+        <button class="tab-btn" data-tab="background">Background</button>
+        <button class="tab-btn" data-tab="effects">Effects</button>
+        <button class="tab-btn" data-tab="adjust">Adjust</button>
+      </div>
+
+      <div class="tab-panel active" data-tab="cutout">
+        <h3>Cutout — manual fix</h3>
+        <p class="desc">Paint over the result to <b>erase</b> bits the model kept, or <b>restore</b> bits it removed by mistake.</p>
+        <div class="row">
+          <div class="seg">
+            <button id="modeErase" class="active">Erase</button>
+            <button id="modeRestore">Restore</button>
+          </div>
+        </div>
+        <div class="row">
+          <label>Brush size</label>
+          <input type="range" id="brushSize" min="4" max="200" value="40">
+          <span class="val" id="brushSizeVal">40</span>
+        </div>
+        <div class="row">
+          <label>Hardness</label>
+          <input type="range" id="brushHardness" min="0" max="100" value="80">
+          <span class="val" id="brushHardnessVal">80</span>
+        </div>
+        <div class="panel-actions">
+          <button class="btn" id="resetCutoutBtn">Reset cutout edits</button>
+        </div>
+      </div>
+
+      <div class="tab-panel" data-tab="background">
+        <h3>Background</h3>
+        <p class="desc">What sits behind your cutout in the export.</p>
+        <div class="row">
+          <div class="seg">
+            <button id="bgNone" class="active">Transparent</button>
+            <button id="bgColor">Color</button>
+            <button id="bgPhotoBtn">Photo</button>
+          </div>
+        </div>
+        <div id="bgColorRow" class="row" style="display:none;">
+          <label>Solid color</label>
+          <input type="color" id="bgColorInput" value="#ffffff">
+        </div>
+        <div id="bgSwatchesRow" style="display:none;">
+          <div class="bg-swatches" id="bgSwatches"></div>
+        </div>
+        <div id="bgPhotoRow" style="display:none;">
+          <label class="bg-photo-pick" for="bgPhotoInput">
+            <span>+ Choose photo</span>
+            <input type="file" id="bgPhotoInput" accept="image/*" hidden>
+          </label>
+          <div class="bg-photo-thumb" id="bgPhotoThumb" style="display:none;"></div>
+        </div>
+      </div>
+
+      <div class="tab-panel" data-tab="effects">
+        <h3>Effects</h3>
+        <p class="desc">Blur the background, drop a shadow under your cutout, or apply a filter.</p>
+        <div class="row">
+          <label>Background blur</label>
+          <input type="range" id="bgBlur" min="0" max="40" value="0">
+          <span class="val" id="bgBlurVal">0</span>
+        </div>
+        <h3 style="margin-top:16px;">Drop shadow</h3>
+        <div class="row">
+          <label><input type="checkbox" id="shadowEnabled"> Enable shadow</label>
+        </div>
+        <div class="row">
+          <label>Offset Y</label>
+          <input type="range" id="shadowOffset" min="-40" max="40" value="8">
+          <span class="val" id="shadowOffsetVal">8</span>
+        </div>
+        <div class="row">
+          <label>Blur</label>
+          <input type="range" id="shadowBlur" min="0" max="60" value="16">
+          <span class="val" id="shadowBlurVal">16</span>
+        </div>
+        <div class="row">
+          <label>Opacity</label>
+          <input type="range" id="shadowOpacity" min="0" max="100" value="50">
+          <span class="val" id="shadowOpacityVal">50</span>
+        </div>
+        <h3 style="margin-top:16px;">Filter</h3>
+        <div class="row">
+          <select id="filter">
+            <option value="none">None</option>
+            <option value="grayscale">Grayscale</option>
+            <option value="sepia">Sepia</option>
+            <option value="invert">Invert</option>
+            <option value="contrast">High contrast</option>
+            <option value="warm">Warm</option>
+            <option value="cool">Cool</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="tab-panel" data-tab="adjust">
+        <h3>Adjust</h3>
+        <p class="desc">Color and light tweaks applied to the cutout (not the background).</p>
+        <div class="row">
+          <label>Brightness</label>
+          <input type="range" id="adjBright" min="0" max="200" value="100">
+          <span class="val" id="adjBrightVal">100</span>
+        </div>
+        <div class="row">
+          <label>Contrast</label>
+          <input type="range" id="adjContrast" min="0" max="200" value="100">
+          <span class="val" id="adjContrastVal">100</span>
+        </div>
+        <div class="row">
+          <label>Saturation</label>
+          <input type="range" id="adjSat" min="0" max="200" value="100">
+          <span class="val" id="adjSatVal">100</span>
+        </div>
+        <div class="panel-actions">
+          <button class="btn" id="resetAdjBtn">Reset all</button>
+        </div>
+        <h3 style="margin-top:16px;">Crop</h3>
+        <p class="desc">Trim the image down. Apply also crops the original behind your cutout.</p>
+        <div class="panel-actions" id="cropActionsIdle">
+          <button class="btn" id="cropStartBtn">Start crop</button>
+        </div>
+        <div class="panel-actions" id="cropActionsActive" style="display:none;">
+          <button class="btn primary" id="cropApplyBtn">Apply</button>
+          <button class="btn" id="cropCancelBtn">Cancel</button>
+        </div>
+        <div class="panel-info">
+          Need expand, text, or templates? Use the <b>Editor</b> tab — drop your downloaded PNG there.
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script type="module">
+const $ = id => document.getElementById(id);
+
+// ============ State ============
+const state = {
+  origCanvas: null,
+  fgCanvas: null,        // FG image with alpha from the ML model
+  cutoutMask: null,      // user paint corrections — RGBA canvas, white = restore, black = erase
+  bgType: 'none',        // 'none' | 'color' | 'photo'
+  bgColor: '#ffffff',
+  bgPhoto: null,         // HTMLImageElement
+  bgBlur: 0,
+  shadowEnabled: false,
+  shadowOffset: 8, shadowBlur: 16, shadowOpacity: 50,
+  filter: 'none',
+  adjBright: 100, adjContrast: 100, adjSat: 100,
+  // Brush
+  brushMode: 'erase', brushSize: 40, brushHardness: 80,
+  drawing: false,
+  cutoutDirty: false,    // true once the user has painted on the cutout mask
+};
+
+// Unified undo/redo history. Each entry is a deep snapshot of state that
+// affects the rendered output (cutout mask, source canvases, all settings).
+const history = { stack: [], cursor: -1, MAX: 30 };
+
+const drop = $('drop'), fileInput = $('file');
+const editor = $('editor');
+const display = $('display'), displayCtx = display.getContext('2d');
+const frame = $('frame');
+const brushCursor = $('brushCursor');
+const downloadBtn = $('downloadBtn'), resetBtn = $('resetBtn');
+const progress = $('progress'), progressBar = $('progressBar');
+const statusEl = $('status'), pix = $('pix');
+let lastName = 'image';
+let removerPromise = null;
+
+function setStatus(msg) { statusEl.textContent = msg || ''; }
+function setProgress(pct) {
+  if (pct == null) { progress.classList.remove('show'); return; }
+  progress.classList.add('show');
+  progressBar.style.width = Math.round(pct) + '%';
+}
+function makeBlankCanvas(w, h) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; return c;
+}
+
+function loadRemover() {
+  if (!removerPromise) {
+    removerPromise = import('https://esm.sh/@imgly/background-removal@1.6.0?bundle')
+      .then(m => m.removeBackground)
+      .catch(err => { removerPromise = null; throw err; });
+  }
+  return removerPromise;
+}
+
+drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('drag'); });
+drop.addEventListener('dragleave', () => drop.classList.remove('drag'));
+drop.addEventListener('drop', e => {
+  e.preventDefault(); drop.classList.remove('drag');
+  if (e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]);
+});
+fileInput.addEventListener('change', e => { if (e.target.files[0]) handleFile(e.target.files[0]); });
+
+resetBtn.addEventListener('click', () => {
+  editor.classList.remove('show');
+  drop.classList.remove('compact');
+  fileInput.value = '';
+  state.origCanvas = state.fgCanvas = state.cutoutMask = state.bgPhoto = null;
+  state.cutoutDirty = false;
+  history.stack = []; history.cursor = -1;
+  updateUndoRedo();
+  setStatus(''); setProgress(null);
+  downloadBtn.disabled = true;
+});
+
+async function handleFile(f) {
+  lastName = f.name.replace(/\.[^.]+$/, '');
+  editor.classList.add('show');
+  drop.classList.add('compact');
+  downloadBtn.disabled = true;
+  setStatus('Loading model…'); setProgress(0);
+  try {
+    // Load original into a canvas
+    const bmp = await createImageBitmap(f);
+    state.origCanvas = makeBlankCanvas(bmp.width, bmp.height);
+    state.origCanvas.getContext('2d').drawImage(bmp, 0, 0);
+    bmp.close();
+    pix.textContent = `${state.origCanvas.width} × ${state.origCanvas.height}`;
+    // Run BG remover
+    const removeBackground = await loadRemover();
+    setStatus('Processing…');
+    const resultBlob = await removeBackground(f, {
+      progress: (key, current, total) => {
+        const pct = total > 0 ? (current / total) * 100 : 0;
+        setProgress(pct);
+        setStatus(`${key} — ${Math.round(pct)}%`);
+      },
+    });
+    const fgBmp = await createImageBitmap(resultBlob);
+    state.fgCanvas = makeBlankCanvas(fgBmp.width, fgBmp.height);
+    state.fgCanvas.getContext('2d').drawImage(fgBmp, 0, 0);
+    fgBmp.close();
+    state.cutoutMask = makeBlankCanvas(state.fgCanvas.width, state.fgCanvas.height);  // empty
+    state.cutoutDirty = false;
+    history.stack = []; history.cursor = -1;
+    setProgress(100);
+    setStatus('Done.');
+    downloadBtn.disabled = false;
+    composite();
+    pushHistory();   // baseline snapshot — undo can come back here
+    setTimeout(() => setProgress(null), 1000);
+  } catch (err) {
+    console.error(err);
+    setStatus('Error: ' + (err.message || 'failed'));
+    setProgress(null);
+  }
+}
+
+// ============ Composite — runs every time a control changes ============
+function composite() {
+  if (!state.fgCanvas) return;
+  const W = state.fgCanvas.width, H = state.fgCanvas.height;
+  if (display.width !== W || display.height !== H) { display.width = W; display.height = H; }
+  const ctx = displayCtx;
+  ctx.save();
+  ctx.clearRect(0, 0, W, H);
+  // 1. Background
+  if (state.bgType === 'color') {
+    if (state.bgBlur > 0) {
+      // No blur for solid color — pointless
+    }
+    ctx.fillStyle = state.bgColor;
+    ctx.fillRect(0, 0, W, H);
+  } else if (state.bgType === 'photo' && state.bgPhoto) {
+    // Cover-fit
+    const r = Math.max(W / state.bgPhoto.naturalWidth, H / state.bgPhoto.naturalHeight);
+    const dw = state.bgPhoto.naturalWidth * r, dh = state.bgPhoto.naturalHeight * r;
+    const dx = (W - dw) / 2, dy = (H - dh) / 2;
+    if (state.bgBlur > 0) ctx.filter = `blur(${state.bgBlur}px)`;
+    ctx.drawImage(state.bgPhoto, dx, dy, dw, dh);
+    ctx.filter = 'none';
+  }
+  // 2. Apply user cutout corrections to FG
+  const fgCorrected = makeBlankCanvas(W, H);
+  const fgcCtx = fgCorrected.getContext('2d');
+  fgcCtx.drawImage(state.fgCanvas, 0, 0);
+  // The cutoutMask stores brush strokes: red channel = restore (pull pixel from
+  // original), blue channel = erase (subtract alpha). Compositing rebuilds the FG
+  // from these per-pixel intentions. Skip the expensive pass when the user
+  // hasn't drawn anything.
+  if (state.cutoutDirty) {
+    const mask = state.cutoutMask.getContext('2d').getImageData(0, 0, W, H);
+    const fgImg = fgcCtx.getImageData(0, 0, W, H);
+    const orig = state.origCanvas.getContext('2d').getImageData(0, 0, W, H);
+    for (let i = 0; i < fgImg.data.length; i += 4) {
+      const restore = mask.data[i];      // R channel
+      const erase   = mask.data[i + 2];  // B channel
+      if (restore > 0) {
+        // Pull this pixel from the original
+        const t = restore / 255;
+        fgImg.data[i]     = fgImg.data[i]     * (1 - t) + orig.data[i]     * t;
+        fgImg.data[i + 1] = fgImg.data[i + 1] * (1 - t) + orig.data[i + 1] * t;
+        fgImg.data[i + 2] = fgImg.data[i + 2] * (1 - t) + orig.data[i + 2] * t;
+        fgImg.data[i + 3] = Math.max(fgImg.data[i + 3], orig.data[i + 3] * t);
+      }
+      if (erase > 0) {
+        // Reduce this pixel's alpha
+        fgImg.data[i + 3] = Math.max(0, fgImg.data[i + 3] - erase);
+      }
+    }
+    fgcCtx.putImageData(fgImg, 0, 0);
+  }
+  // 3. Drop shadow under FG
+  if (state.shadowEnabled) {
+    ctx.save();
+    ctx.shadowColor = `rgba(0,0,0,${state.shadowOpacity / 100})`;
+    ctx.shadowBlur = state.shadowBlur;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = state.shadowOffset;
+    ctx.drawImage(fgCorrected, 0, 0);
+    ctx.restore();
+  }
+  // 4. Apply filter + adjustments to FG
+  const filterParts = [];
+  if (state.adjBright !== 100)   filterParts.push(`brightness(${state.adjBright / 100})`);
+  if (state.adjContrast !== 100) filterParts.push(`contrast(${state.adjContrast / 100})`);
+  if (state.adjSat !== 100)      filterParts.push(`saturate(${state.adjSat / 100})`);
+  if (state.filter === 'grayscale') filterParts.push('grayscale(1)');
+  else if (state.filter === 'sepia') filterParts.push('sepia(1)');
+  else if (state.filter === 'invert') filterParts.push('invert(1)');
+  else if (state.filter === 'contrast') filterParts.push('contrast(1.4)');
+  else if (state.filter === 'warm') filterParts.push('sepia(0.3) saturate(1.3) hue-rotate(-10deg)');
+  else if (state.filter === 'cool') filterParts.push('saturate(1.2) hue-rotate(15deg)');
+  ctx.filter = filterParts.join(' ') || 'none';
+  ctx.drawImage(fgCorrected, 0, 0);
+  ctx.filter = 'none';
+  ctx.restore();
+}
+
+// ============ Tabs ============
+document.querySelectorAll('.tab-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b === btn));
+    document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.dataset.tab === btn.dataset.tab));
+  });
+});
+
+// ============ Cutout brush ============
+const brushSize = $('brushSize'), brushSizeVal = $('brushSizeVal');
+const brushHardness = $('brushHardness'), brushHardnessVal = $('brushHardnessVal');
+brushSize.addEventListener('input', () => { brushSizeVal.textContent = brushSize.value; state.brushSize = +brushSize.value; });
+brushHardness.addEventListener('input', () => { brushHardnessVal.textContent = brushHardness.value; state.brushHardness = +brushHardness.value; });
+$('modeErase').addEventListener('click', () => { state.brushMode = 'erase'; $('modeErase').classList.add('active'); $('modeRestore').classList.remove('active'); });
+$('modeRestore').addEventListener('click', () => { state.brushMode = 'restore'; $('modeRestore').classList.add('active'); $('modeErase').classList.remove('active'); });
+// ============ Unified Undo / Redo ============
+function cloneCanvas(src) {
+  const c = makeBlankCanvas(src.width, src.height);
+  c.getContext('2d').drawImage(src, 0, 0);
+  return c;
+}
+function snapshotState() {
+  return {
+    cutoutMask: cloneCanvas(state.cutoutMask),
+    origCanvas: cloneCanvas(state.origCanvas),
+    fgCanvas:   cloneCanvas(state.fgCanvas),
+    cutoutDirty: state.cutoutDirty,
+    bgType: state.bgType, bgColor: state.bgColor, bgPhoto: state.bgPhoto,
+    bgBlur: state.bgBlur,
+    shadowEnabled: state.shadowEnabled,
+    shadowOffset: state.shadowOffset, shadowBlur: state.shadowBlur, shadowOpacity: state.shadowOpacity,
+    filter: state.filter,
+    adjBright: state.adjBright, adjContrast: state.adjContrast, adjSat: state.adjSat,
+  };
+}
+function pushHistory() {
+  if (!state.fgCanvas) return;  // only after image is loaded
+  history.stack.splice(history.cursor + 1);   // drop redo branch
+  history.stack.push(snapshotState());
+  if (history.stack.length > history.MAX) history.stack.shift();
+  history.cursor = history.stack.length - 1;
+  updateUndoRedo();
+}
+function applySnapshot(snap) {
+  // Resize destination canvases (Crop changes dimensions)
+  if (state.cutoutMask.width !== snap.cutoutMask.width || state.cutoutMask.height !== snap.cutoutMask.height) {
+    state.cutoutMask.width = snap.cutoutMask.width; state.cutoutMask.height = snap.cutoutMask.height;
+  }
+  if (state.origCanvas.width !== snap.origCanvas.width || state.origCanvas.height !== snap.origCanvas.height) {
+    state.origCanvas.width = snap.origCanvas.width; state.origCanvas.height = snap.origCanvas.height;
+  }
+  if (state.fgCanvas.width !== snap.fgCanvas.width || state.fgCanvas.height !== snap.fgCanvas.height) {
+    state.fgCanvas.width = snap.fgCanvas.width; state.fgCanvas.height = snap.fgCanvas.height;
+  }
+  state.cutoutMask.getContext('2d').clearRect(0, 0, state.cutoutMask.width, state.cutoutMask.height);
+  state.cutoutMask.getContext('2d').drawImage(snap.cutoutMask, 0, 0);
+  state.origCanvas.getContext('2d').clearRect(0, 0, state.origCanvas.width, state.origCanvas.height);
+  state.origCanvas.getContext('2d').drawImage(snap.origCanvas, 0, 0);
+  state.fgCanvas.getContext('2d').clearRect(0, 0, state.fgCanvas.width, state.fgCanvas.height);
+  state.fgCanvas.getContext('2d').drawImage(snap.fgCanvas, 0, 0);
+  state.cutoutDirty = snap.cutoutDirty;
+  state.bgType = snap.bgType; state.bgColor = snap.bgColor; state.bgPhoto = snap.bgPhoto;
+  state.bgBlur = snap.bgBlur;
+  state.shadowEnabled = snap.shadowEnabled;
+  state.shadowOffset = snap.shadowOffset; state.shadowBlur = snap.shadowBlur; state.shadowOpacity = snap.shadowOpacity;
+  state.filter = snap.filter;
+  state.adjBright = snap.adjBright; state.adjContrast = snap.adjContrast; state.adjSat = snap.adjSat;
+  syncControlsToState();
+  pix.textContent = `${state.fgCanvas.width} × ${state.fgCanvas.height}`;
+  composite();
+}
+function syncControlsToState() {
+  setBgType(state.bgType, /*pushHist*/false);
+  $('bgColorInput').value = state.bgColor;
+  if (state.bgPhoto) { $('bgPhotoThumb').style.backgroundImage = `url(${state.bgPhoto.src})`; $('bgPhotoThumb').style.display = 'block'; }
+  else { $('bgPhotoThumb').style.display = 'none'; }
+  $('bgBlur').value = state.bgBlur;             $('bgBlurVal').textContent = state.bgBlur;
+  $('shadowEnabled').checked = state.shadowEnabled;
+  $('shadowOffset').value = state.shadowOffset; $('shadowOffsetVal').textContent = state.shadowOffset;
+  $('shadowBlur').value   = state.shadowBlur;   $('shadowBlurVal').textContent   = state.shadowBlur;
+  $('shadowOpacity').value = state.shadowOpacity; $('shadowOpacityVal').textContent = state.shadowOpacity;
+  $('filter').value = state.filter;
+  $('adjBright').value = state.adjBright;       $('adjBrightVal').textContent = state.adjBright;
+  $('adjContrast').value = state.adjContrast;   $('adjContrastVal').textContent = state.adjContrast;
+  $('adjSat').value = state.adjSat;             $('adjSatVal').textContent = state.adjSat;
+}
+function undo() {
+  if (history.cursor <= 0) return;
+  history.cursor--;
+  applySnapshot(history.stack[history.cursor]);
+  updateUndoRedo();
+}
+function redo() {
+  if (history.cursor >= history.stack.length - 1) return;
+  history.cursor++;
+  applySnapshot(history.stack[history.cursor]);
+  updateUndoRedo();
+}
+function updateUndoRedo() {
+  $('undoBtn').disabled = history.cursor <= 0;
+  $('redoBtn').disabled = history.cursor >= history.stack.length - 1;
+}
+$('undoBtn').addEventListener('click', undo);
+$('redoBtn').addEventListener('click', redo);
+// Keyboard shortcuts inside the iframe
+document.addEventListener('keydown', (e) => {
+  if (!(e.metaKey || e.ctrlKey)) return;
+  const k = e.key.toLowerCase();
+  if (k === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
+  else if ((k === 'z' && e.shiftKey) || k === 'y') { e.preventDefault(); redo(); }
+});
+
+$('resetCutoutBtn').addEventListener('click', () => {
+  if (!state.cutoutMask) return;
+  state.cutoutMask.getContext('2d').clearRect(0, 0, state.cutoutMask.width, state.cutoutMask.height);
+  state.cutoutDirty = false;
+  pushHistory();
+  composite();
+});
+
+function canvasCoords(e) {
+  const r = display.getBoundingClientRect();
+  const sx = display.width / r.width;
+  const sy = display.height / r.height;
+  return { x: (e.clientX - r.left) * sx, y: (e.clientY - r.top) * sy };
+}
+
+function paintBrush(x, y) {
+  if (!state.cutoutMask) return;
+  const c = state.cutoutMask.getContext('2d');
+  const radius = state.brushSize;
+  const hardness = state.brushHardness / 100;
+  const grad = c.createRadialGradient(x, y, radius * hardness, x, y, radius);
+  // restore mode → red, erase mode → blue
+  if (state.brushMode === 'restore') {
+    grad.addColorStop(0, 'rgba(255, 0, 0, 1)');
+    grad.addColorStop(1, 'rgba(255, 0, 0, 0)');
+  } else {
+    grad.addColorStop(0, 'rgba(0, 0, 255, 1)');
+    grad.addColorStop(1, 'rgba(0, 0, 255, 0)');
+  }
+  c.save();
+  c.globalCompositeOperation = 'lighter';  // accumulate strokes
+  c.fillStyle = grad;
+  c.beginPath();
+  c.arc(x, y, radius, 0, Math.PI * 2);
+  c.fill();
+  c.restore();
+}
+
+display.addEventListener('pointerdown', (e) => {
+  if (!state.fgCanvas) return;
+  // Only paint when cutout tab is active (and not while crop is in progress)
+  if (cropMode) return;
+  if (!document.querySelector('.tab-panel.active[data-tab="cutout"]')) return;
+  state.drawing = true;
+  const p = canvasCoords(e);
+  paintBrush(p.x, p.y);
+  state.cutoutDirty = true;
+  composite();
+  display.setPointerCapture(e.pointerId);
+});
+display.addEventListener('pointermove', (e) => {
+  if (!state.drawing) return;
+  const p = canvasCoords(e);
+  paintBrush(p.x, p.y);
+  composite();
+});
+['pointerup', 'pointercancel'].forEach(ev => display.addEventListener(ev, () => {
+  if (state.drawing) { state.drawing = false; pushHistory(); }
+}));
+
+// ============ Background controls ============
+function setBgType(type, pushHist = true) {
+  state.bgType = type;
+  ['bgNone','bgColor','bgPhotoBtn'].forEach(id => $(id).classList.remove('active'));
+  ({none:'bgNone', color:'bgColor', photo:'bgPhotoBtn'})[type] && $({none:'bgNone', color:'bgColor', photo:'bgPhotoBtn'}[type]).classList.add('active');
+  $('bgColorRow').style.display = (type === 'color') ? 'flex' : 'none';
+  $('bgSwatchesRow').style.display = (type === 'color') ? 'block' : 'none';
+  $('bgPhotoRow').style.display = (type === 'photo') ? 'block' : 'none';
+  composite();
+  if (pushHist) pushHistory();
+}
+$('bgNone').addEventListener('click', () => setBgType('none'));
+$('bgColor').addEventListener('click', () => setBgType('color'));
+$('bgPhotoBtn').addEventListener('click', () => setBgType('photo'));
+$('bgColorInput').addEventListener('input', () => { state.bgColor = $('bgColorInput').value; composite(); });
+$('bgColorInput').addEventListener('change', () => pushHistory());
+
+// Color swatches (a curated set)
+const SWATCHES = ['#ffffff','#000000','#f44336','#ff9800','#ffeb3b','#4caf50','#03a9f4','#3f51b5','#9c27b0','#e91e63','#795548','#607d8b','#a8d8ea','#fcd5ce','#cdb4db','#b5ead7'];
+const swatchesEl = $('bgSwatches');
+SWATCHES.forEach(c => {
+  const b = document.createElement('button');
+  b.style.background = c;
+  b.title = c;
+  b.addEventListener('click', () => {
+    state.bgColor = c;
+    $('bgColorInput').value = c;
+    composite();
+    pushHistory();
+  });
+  swatchesEl.appendChild(b);
+});
+
+$('bgPhotoInput').addEventListener('change', (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  const url = URL.createObjectURL(f);
+  const img = new Image();
+  img.onload = () => {
+    state.bgPhoto = img;
+    $('bgPhotoThumb').style.backgroundImage = `url(${url})`;
+    $('bgPhotoThumb').style.display = 'block';
+    composite();
+    pushHistory();
+  };
+  img.src = url;
+});
+
+// ============ Effects ============
+// 'input' updates the live preview; 'change' fires once when the user releases
+// the slider — we push history there so each slider drag = one undo step.
+$('bgBlur').addEventListener('input', () => { state.bgBlur = +$('bgBlur').value; $('bgBlurVal').textContent = state.bgBlur; composite(); });
+$('bgBlur').addEventListener('change', pushHistory);
+$('shadowEnabled').addEventListener('change', () => { state.shadowEnabled = $('shadowEnabled').checked; composite(); pushHistory(); });
+$('shadowOffset').addEventListener('input', () => { state.shadowOffset = +$('shadowOffset').value; $('shadowOffsetVal').textContent = state.shadowOffset; composite(); });
+$('shadowOffset').addEventListener('change', pushHistory);
+$('shadowBlur').addEventListener('input', () => { state.shadowBlur = +$('shadowBlur').value; $('shadowBlurVal').textContent = state.shadowBlur; composite(); });
+$('shadowBlur').addEventListener('change', pushHistory);
+$('shadowOpacity').addEventListener('input', () => { state.shadowOpacity = +$('shadowOpacity').value; $('shadowOpacityVal').textContent = state.shadowOpacity; composite(); });
+$('shadowOpacity').addEventListener('change', pushHistory);
+$('filter').addEventListener('change', () => { state.filter = $('filter').value; composite(); pushHistory(); });
+
+// ============ Adjust ============
+$('adjBright').addEventListener('input', () => { state.adjBright = +$('adjBright').value; $('adjBrightVal').textContent = state.adjBright; composite(); });
+$('adjBright').addEventListener('change', pushHistory);
+$('adjContrast').addEventListener('input', () => { state.adjContrast = +$('adjContrast').value; $('adjContrastVal').textContent = state.adjContrast; composite(); });
+$('adjContrast').addEventListener('change', pushHistory);
+$('adjSat').addEventListener('input', () => { state.adjSat = +$('adjSat').value; $('adjSatVal').textContent = state.adjSat; composite(); });
+$('adjSat').addEventListener('change', pushHistory);
+$('resetAdjBtn').addEventListener('click', () => {
+  state.adjBright = state.adjContrast = state.adjSat = 100;
+  $('adjBright').value = $('adjContrast').value = $('adjSat').value = 100;
+  $('adjBrightVal').textContent = $('adjContrastVal').textContent = $('adjSatVal').textContent = 100;
+  composite();
+  pushHistory();
+});
+
+// ============ Crop tool ============
+let cropMode = false;
+let cropDrag = null;       // { startX, startY }  (screen coords inside frame)
+let cropRectScreen = null; // { x, y, w, h } in frame-screen coords
+
+const cropOverlay = $('cropOverlay');
+const cropRect = $('cropRect');
+
+function frameToCanvasCoords(sx, sy) {
+  // Convert from coords inside the cropOverlay's coordinate space to canvas-pixel coords.
+  const dr = display.getBoundingClientRect();
+  const fr = frame.getBoundingClientRect();
+  // Display position INSIDE the frame (frame may be larger than display due to centering)
+  const offX = dr.left - fr.left;
+  const offY = dr.top  - fr.top;
+  const cx = (sx - offX) * (display.width  / dr.width);
+  const cy = (sy - offY) * (display.height / dr.height);
+  return { x: cx, y: cy };
+}
+function startCropMode() {
+  if (!state.fgCanvas) return;
+  cropMode = true;
+  cropOverlay.style.display = 'block';
+  cropRect.style.display = 'none';
+  cropRectScreen = null;
+  $('cropActionsIdle').style.display = 'none';
+  $('cropActionsActive').style.display = 'flex';
+}
+function cancelCropMode() {
+  cropMode = false;
+  cropOverlay.style.display = 'none';
+  cropRect.style.display = 'none';
+  cropRectScreen = null;
+  $('cropActionsIdle').style.display = 'flex';
+  $('cropActionsActive').style.display = 'none';
+}
+function applyCrop() {
+  if (!cropRectScreen) { cancelCropMode(); return; }
+  const a = frameToCanvasCoords(cropRectScreen.x, cropRectScreen.y);
+  const b = frameToCanvasCoords(cropRectScreen.x + cropRectScreen.w, cropRectScreen.y + cropRectScreen.h);
+  const sx = Math.max(0, Math.min(state.fgCanvas.width,  Math.min(a.x, b.x)));
+  const sy = Math.max(0, Math.min(state.fgCanvas.height, Math.min(a.y, b.y)));
+  const sw = Math.min(state.fgCanvas.width  - sx, Math.abs(b.x - a.x));
+  const sh = Math.min(state.fgCanvas.height - sy, Math.abs(b.y - a.y));
+  if (sw < 4 || sh < 4) { cancelCropMode(); return; }
+  // Crop all three canvases
+  function cropCanvas(src) {
+    const out = makeBlankCanvas(Math.round(sw), Math.round(sh));
+    out.getContext('2d').drawImage(src, sx, sy, sw, sh, 0, 0, sw, sh);
+    return out;
+  }
+  const newOrig = cropCanvas(state.origCanvas);
+  const newFg   = cropCanvas(state.fgCanvas);
+  const newMask = cropCanvas(state.cutoutMask);
+  state.origCanvas.width = newOrig.width; state.origCanvas.height = newOrig.height;
+  state.origCanvas.getContext('2d').drawImage(newOrig, 0, 0);
+  state.fgCanvas.width = newFg.width; state.fgCanvas.height = newFg.height;
+  state.fgCanvas.getContext('2d').drawImage(newFg, 0, 0);
+  state.cutoutMask.width = newMask.width; state.cutoutMask.height = newMask.height;
+  state.cutoutMask.getContext('2d').drawImage(newMask, 0, 0);
+  pix.textContent = `${state.fgCanvas.width} × ${state.fgCanvas.height}`;
+  cancelCropMode();
+  composite();
+  pushHistory();
+}
+$('cropStartBtn').addEventListener('click', startCropMode);
+$('cropCancelBtn').addEventListener('click', cancelCropMode);
+$('cropApplyBtn').addEventListener('click', applyCrop);
+
+cropOverlay.addEventListener('pointerdown', (e) => {
+  if (!cropMode) return;
+  e.preventDefault();
+  const r = cropOverlay.getBoundingClientRect();
+  const x = e.clientX - r.left, y = e.clientY - r.top;
+  cropDrag = { startX: x, startY: y };
+  cropRectScreen = { x, y, w: 0, h: 0 };
+  cropRect.style.display = 'block';
+  cropRect.style.left = x + 'px'; cropRect.style.top = y + 'px';
+  cropRect.style.width = '0px'; cropRect.style.height = '0px';
+  cropOverlay.setPointerCapture(e.pointerId);
+});
+cropOverlay.addEventListener('pointermove', (e) => {
+  if (!cropDrag) return;
+  const r = cropOverlay.getBoundingClientRect();
+  const x = e.clientX - r.left, y = e.clientY - r.top;
+  const left = Math.min(cropDrag.startX, x);
+  const top  = Math.min(cropDrag.startY, y);
+  const w = Math.abs(x - cropDrag.startX);
+  const h = Math.abs(y - cropDrag.startY);
+  cropRectScreen = { x: left, y: top, w, h };
+  cropRect.style.left = left + 'px';
+  cropRect.style.top  = top  + 'px';
+  cropRect.style.width  = w + 'px';
+  cropRect.style.height = h + 'px';
+});
+['pointerup', 'pointercancel'].forEach(ev => cropOverlay.addEventListener(ev, () => { cropDrag = null; }));
+
+// ============ Download ============
+downloadBtn.addEventListener('click', () => {
+  if (!state.fgCanvas) return;
+  display.toBlob(blob => {
+    if (!blob) return;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = lastName + '-removebg.png';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }, 'image/png');
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Image File Format Converter</title>
+<script src="../theme.js"></script>
+<link rel="stylesheet" href="../common.css?v=2">
+<style>
+  body.app-shell .drop, body.app-shell .controls, body.app-shell .file-list { flex-shrink: 0; }
+  body.app-shell .file-list { flex: 1; min-height: 0; overflow-y: auto; }
+
+  .controls {
+    display: flex; gap: 16px; align-items: center; flex-wrap: wrap;
+    background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 10px 14px;
+  }
+  .control { display: flex; align-items: center; gap: 8px; }
+  .control > label {
+    font-size: 11px; text-transform: uppercase; letter-spacing: .06em;
+    color: var(--muted); font-weight: 500;
+  }
+  .quality-row { display: flex; align-items: center; gap: 10px; min-width: 220px; }
+  .quality-row input[type=range] { flex: 1; }
+  .quality-row .qval {
+    min-width: 30px; font-variant-numeric: tabular-nums;
+    color: var(--accent); font-weight: 600;
+  }
+  .actions { margin-left: auto; display: flex; gap: 8px; }
+
+  .file-list {
+    background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 8px;
+  }
+  .file-list:empty::before {
+    content: 'No files yet — drop images above to convert.';
+    display: block; padding: 24px; text-align: center; color: var(--muted); font-size: 12px;
+  }
+  .file-row {
+    display: grid; grid-template-columns: 48px 1fr auto auto;
+    gap: 12px; align-items: center;
+    padding: 8px; border-bottom: 1px solid var(--border);
+  }
+  .file-row:last-child { border-bottom: 0; }
+  .file-row .thumb {
+    width: 48px; height: 48px; border-radius: var(--radius-sm); background: var(--panel-2);
+    background-size: cover; background-position: center; flex-shrink: 0;
+  }
+  .file-row .info { min-width: 0; }
+  .file-row .name {
+    font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .file-row .meta { font-size: 11px; color: var(--muted); margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .file-row .meta .ok { color: var(--good); }
+  .file-row .meta .err { color: var(--danger); }
+  .file-row .meta .working { color: var(--accent); }
+</style>
+</head>
+<body class="app-shell">
+  <header class="app-header">
+    <h1>Image File Format Converter</h1>
+    <p>Convert images between PNG, JPEG, WebP, AVIF, and TIFF — and decode iPhone HEIC files. Runs entirely in your browser.</p>
+  </header>
+
+  <label class="drop" id="drop">
+    <input type="file" id="file" accept="image/*,.heic,.heif,.tif,.tiff" multiple>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+    <p><strong>Drop images here</strong> or click to choose</p>
+    <p class="hint">HEIC · TIFF · PNG · JPEG · WebP · AVIF · GIF · BMP</p>
+  </label>
+
+  <div class="controls">
+    <div class="control">
+      <label>Format</label>
+      <select id="format">
+        <option value="png">PNG (lossless)</option>
+        <option value="jpeg" selected>JPEG</option>
+        <option value="webp">WebP</option>
+        <option value="avif">AVIF</option>
+        <option value="tiff">TIFF (lossless)</option>
+      </select>
+    </div>
+    <div class="control quality-row" id="qualityWrap">
+      <label>Quality</label>
+      <input type="range" id="quality" min="40" max="100" value="90">
+      <span class="qval" id="qval">90</span>
+    </div>
+    <div class="actions">
+      <button class="btn" id="clearBtn" disabled>Clear</button>
+      <button class="btn primary" id="downloadAllBtn" disabled>Download all (zip)</button>
+    </div>
+  </div>
+
+  <div class="file-list" id="fileList"></div>
+
+<script type="module">
+const $ = id => document.getElementById(id);
+const drop = $('drop'), file = $('file');
+const formatSel = $('format'), qualityInput = $('quality'), qval = $('qval');
+const qualityWrap = $('qualityWrap');
+const fileList = $('fileList');
+const clearBtn = $('clearBtn'), downloadAllBtn = $('downloadAllBtn');
+
+let avifMod = null;
+async function getAvif() {
+  if (!avifMod) avifMod = await import('https://esm.sh/@jsquash/avif@1.3.0');
+  return avifMod;
+}
+let zipMod = null;
+async function getZip() {
+  if (!zipMod) zipMod = await import('https://esm.sh/fflate@0.8.2');
+  return zipMod;
+}
+let heicMod = null;
+async function getHeic() {
+  if (!heicMod) heicMod = (await import('https://esm.sh/heic2any@0.0.4')).default;
+  return heicMod;
+}
+let utifMod = null;
+async function getUtif() {
+  if (!utifMod) {
+    const m = await import('https://esm.sh/utif@3.1.0');
+    utifMod = m.default || m;
+  }
+  return utifMod;
+}
+
+function isHeic(f) {
+  // f may be a Blob (no .name) when called after HEIC→PNG conversion.
+  const ext = ((f && f.name && f.name.split('.').pop()) || '').toLowerCase();
+  return ext === 'heic' || ext === 'heif' || f.type === 'image/heic' || f.type === 'image/heif';
+}
+function isTiff(f) {
+  const ext = ((f && f.name && f.name.split('.').pop()) || '').toLowerCase();
+  return ext === 'tif' || ext === 'tiff' || f.type === 'image/tiff';
+}
+
+const items = []; // { id, file, row, blob, outName, status }
+
+function fmtBytes(n) {
+  if (!n) return '—';
+  if (n < 1024) return n + ' B';
+  if (n < 1024 * 1024) return (n/1024).toFixed(1) + ' KB';
+  return (n/(1024*1024)).toFixed(2) + ' MB';
+}
+
+function updateActions() {
+  const hasItems = items.length > 0;
+  const hasReady = items.some(it => it.blob);
+  clearBtn.disabled = !hasItems;
+  downloadAllBtn.disabled = !hasReady;
+}
+
+function makeRow(item) {
+  const row = document.createElement('div');
+  row.className = 'file-row';
+  row.innerHTML = `
+    <div class="thumb"></div>
+    <div class="info">
+      <div class="name"></div>
+      <div class="meta">Decoding…</div>
+    </div>
+    <div class="meta-extra"></div>
+    <button class="btn" disabled>Download</button>
+  `;
+  row.querySelector('.name').textContent = item.file.name;
+  const thumb = row.querySelector('.thumb');
+  thumb.style.backgroundImage = `url(${URL.createObjectURL(item.file)})`;
+  const dlBtn = row.querySelector('button.btn');
+  dlBtn.addEventListener('click', () => downloadOne(item));
+  fileList.appendChild(row);
+  return row;
+}
+
+function setRowStatus(item, html, kind) {
+  const meta = item.row.querySelector('.meta');
+  meta.innerHTML = html;
+  meta.className = 'meta' + (kind ? ' ' : '');
+  // Inline class tweak for the inner span colors
+  if (kind) {
+    const s = meta.querySelector('span');
+    if (s) s.className = kind;
+  }
+}
+
+async function decodeToCanvas(file) {
+  // HEIC: convert to PNG first via libheif WASM, then decode like normal.
+  if (isHeic(file)) {
+    const heic2any = await getHeic();
+    const png = await heic2any({ blob: file, toType: 'image/png' });
+    file = Array.isArray(png) ? png[0] : png;
+  }
+  // TIFF: decode via utif → ImageData → canvas (createImageBitmap can't read TIFF).
+  if (isTiff(file)) {
+    const UTIF = await getUtif();
+    const buf = await file.arrayBuffer();
+    const ifds = UTIF.decode(buf);
+    if (!ifds.length) throw new Error('Empty TIFF');
+    UTIF.decodeImage(buf, ifds[0]);
+    const rgba = UTIF.toRGBA8(ifds[0]);
+    const w = ifds[0].width, h = ifds[0].height;
+    const canvas = document.createElement('canvas');
+    canvas.width = w; canvas.height = h;
+    canvas.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(rgba.buffer || rgba), w, h), 0, 0);
+    return canvas;
+  }
+  const bitmap = await createImageBitmap(file);
+  const canvas = document.createElement('canvas');
+  canvas.width = bitmap.width; canvas.height = bitmap.height;
+  canvas.getContext('2d').drawImage(bitmap, 0, 0);
+  bitmap.close();
+  return canvas;
+}
+
+async function encode(canvas, fmt, quality) {
+  const q = quality / 100;
+  if (fmt === 'png') {
+    return new Promise(res => canvas.toBlob(res, 'image/png'));
+  }
+  if (fmt === 'jpeg') {
+    return new Promise(res => canvas.toBlob(res, 'image/jpeg', q));
+  }
+  if (fmt === 'webp') {
+    return new Promise(res => canvas.toBlob(res, 'image/webp', q));
+  }
+  if (fmt === 'avif') {
+    const mod = await getAvif();
+    const ctx = canvas.getContext('2d');
+    const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const cqLevel = Math.round(63 - q * 63);
+    const buf = await mod.encode(imageData, { cqLevel, speed: 6, subsample: 1 });
+    return new Blob([buf], { type: 'image/avif' });
+  }
+  if (fmt === 'tiff') {
+    const UTIF = await getUtif();
+    const ctx = canvas.getContext('2d');
+    const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const buf = UTIF.encodeImage(imageData.data.buffer, canvas.width, canvas.height);
+    return new Blob([buf], { type: 'image/tiff' });
+  }
+  throw new Error('Unsupported format: ' + fmt);
+}
+
+async function processItem(item) {
+  const fmt = formatSel.value;
+  const quality = parseInt(qualityInput.value, 10);
+  setRowStatus(item, `${fmtBytes(item.file.size)} → <span class="working">encoding ${fmt.toUpperCase()}…</span>`);
+  try {
+    const canvas = await decodeToCanvas(item.file);
+    const blob = await encode(canvas, fmt, quality);
+    item.blob = blob;
+    const ext = fmt === 'jpeg' ? 'jpg' : fmt;
+    const base = item.file.name.replace(/\.[^.]+$/, '');
+    item.outName = `${base}.${ext}`;
+    const delta = blob.size - item.file.size;
+    const pct = Math.round((delta / item.file.size) * 100);
+    const sign = delta < 0 ? '−' : '+';
+    const kind = delta <= 0 ? 'ok' : 'err';
+    setRowStatus(item, `${fmtBytes(item.file.size)} → ${fmtBytes(blob.size)} <span class="${kind}">(${sign}${Math.abs(pct)}%)</span>`);
+    const dlBtn = item.row.querySelector('button.btn');
+    dlBtn.disabled = false;
+    dlBtn.textContent = 'Download';
+  } catch (err) {
+    console.error(err);
+    setRowStatus(item, `<span class="err">Error: ${err.message || 'failed'}</span>`);
+    item.blob = null;
+  }
+  updateActions();
+}
+
+async function processAll() {
+  for (const item of items) {
+    await processItem(item);
+  }
+}
+
+function downloadOne(item) {
+  if (!item.blob) return;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(item.blob);
+  a.download = item.outName;
+  document.body.appendChild(a); a.click(); a.remove();
+}
+
+async function downloadAll() {
+  const ready = items.filter(it => it.blob);
+  if (!ready.length) return;
+  if (ready.length === 1) { downloadOne(ready[0]); return; }
+  downloadAllBtn.disabled = true;
+  downloadAllBtn.textContent = 'Zipping…';
+  try {
+    const { zipSync, strToU8 } = await getZip();
+    const files = {};
+    for (const it of ready) {
+      files[it.outName] = new Uint8Array(await it.blob.arrayBuffer());
+    }
+    const zipped = zipSync(files, { level: 0 });
+    const blob = new Blob([zipped], { type: 'application/zip' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `converted-${Date.now()}.zip`;
+    document.body.appendChild(a); a.click(); a.remove();
+  } finally {
+    downloadAllBtn.disabled = false;
+    downloadAllBtn.textContent = 'Download all (zip)';
+  }
+}
+
+function addFiles(fileList) {
+  for (const f of fileList) {
+    // HEIC files often arrive with empty/odd MIME — accept by extension too.
+    if (!f.type.startsWith('image/') && !isHeic(f) && !isTiff(f)) continue;
+    const item = { id: Math.random().toString(36).slice(2), file: f, row: null, blob: null, outName: '' };
+    item.row = makeRow(item);
+    items.push(item);
+    processItem(item);
+  }
+  updateActions();
+}
+
+drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('drag'); });
+drop.addEventListener('dragleave', () => drop.classList.remove('drag'));
+drop.addEventListener('drop', e => {
+  e.preventDefault(); drop.classList.remove('drag');
+  if (e.dataTransfer.files.length) addFiles(e.dataTransfer.files);
+});
+file.addEventListener('change', e => {
+  if (e.target.files.length) addFiles(e.target.files);
+});
+
+clearBtn.addEventListener('click', () => {
+  items.length = 0;
+  fileList.innerHTML = '';
+  file.value = '';
+  updateActions();
+});
+
+downloadAllBtn.addEventListener('click', downloadAll);
+
+// Re-encode when format/quality changes
+function syncQualityRow() {
+  const fmt = formatSel.value;
+  qualityWrap.style.display = fmt === 'png' ? 'none' : '';
+}
+formatSel.addEventListener('change', () => {
+  syncQualityRow();
+  if (items.length) processAll();
+});
+qualityInput.addEventListener('input', () => {
+  qval.textContent = qualityInput.value;
+});
+qualityInput.addEventListener('change', () => {
+  if (items.length) processAll();
+});
+syncQualityRow();
+</script>
+</body>
+</html>

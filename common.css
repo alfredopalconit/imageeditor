@@ -1,0 +1,165 @@
+/* Shared chrome for all webtools — load BEFORE tool-specific styles. */
+
+/* ============ Palette ============ */
+:root {
+  --bg: #f0f0f0;
+  --panel: #fafafa;
+  --panel-2: #e8e8e8;
+  --border: #c8c8c8;
+  --border-strong: #b8b8b8;
+  --text: #2c2c2c;
+  --text-2: #4a4a4a;
+  --muted: #6b6b6b;
+  --muted-2: #8a8a8a;
+  --accent: #1473e6;
+  --accent-hover: #0d62c9;
+  --accent-bg: #d4e6fb;
+  --good: #2e7d32;
+  --good-bg: #e2f1e3;
+  --warn: #b45309;
+  --warn-bg: #fdebc6;
+  --danger: #d83b3b;
+  --danger-bg: #fadcdc;
+  --radius: 4px;
+  --radius-sm: 3px;
+  --hairline: rgba(0,0,0,.08);
+  --shadow: none;
+}
+:root[data-theme="dark"] {
+  --bg: #1e1e1e;
+  --panel: #2b2b2b;
+  --panel-2: #353535;
+  --border: #3d3d3d;
+  --border-strong: #131313;
+  --text: #d4d4d4;
+  --text-2: #b8b8b8;
+  --muted: #888888;
+  --muted-2: #6e6e6e;
+  --accent: #2680eb;
+  --accent-hover: #378ef0;
+  --accent-bg: #1c2c45;
+  --good: #5fa83a;
+  --good-bg: #1f3818;
+  --warn: #f0a93a;
+  --warn-bg: #3a2e15;
+  --danger: #e34950;
+  --danger-bg: #3a1d1d;
+  --hairline: rgba(255,255,255,.06);
+}
+
+/* ============ Reset & body ============ */
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; padding: 0;
+  background: var(--bg); color: var(--text);
+  font-family: "Adobe Clean", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  font-size: 13px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ============ Typography ============ */
+h1 { margin: 0 0 4px; font-size: 18px; font-weight: 600; letter-spacing: -.005em; }
+h2 { margin: 0 0 8px; font-size: 14px; font-weight: 600; }
+h3 { margin: 0 0 6px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+p  { margin: 0 0 8px; }
+.muted, .lede, p.lede { color: var(--muted); }
+.tagline { color: var(--muted); font-size: 12px; margin: 0; }
+
+/* ============ Drop zone (.drop) — unified style across all tools ============ */
+.drop {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  border: 2px dashed var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+  padding: 40px 24px;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color .12s, background .12s, transform .05s, padding .2s;
+  outline: none;
+}
+.drop:hover, .drop.drag, .drop.dragover, .drop.over, .drop:focus-visible {
+  border-color: var(--accent); background: var(--panel-2);
+}
+.drop.dragging, .drop.drag { transform: scale(1.005); }
+.drop.compact { padding: 10px 16px; flex-direction: row; gap: 10px; }
+.drop.compact > svg { width: 20px; height: 20px; margin: 0; }
+.drop.compact p:last-child { display: none; }
+.drop > svg {
+  width: 48px; height: 48px;
+  color: var(--muted);
+  margin-bottom: 12px;
+  fill: none; stroke: currentColor; stroke-width: 1.5;
+  stroke-linecap: round; stroke-linejoin: round;
+}
+.drop p { margin: 4px 0; color: var(--text); font-size: 14px; }
+.drop p.hint, .drop p:last-child { color: var(--muted); font-size: 12px; margin-top: 6px; }
+.drop strong { color: var(--text); font-weight: 600; }
+.drop input[type="file"], .drop input[type=file] { display: none; }
+
+/* ============ Buttons ============ */
+button.btn {
+  background: var(--panel-2);
+  color: var(--text);
+  border: 1px solid var(--border);
+  padding: 6px 12px;
+  border-radius: var(--radius-sm);
+  font: inherit; font-size: 12px;
+  cursor: pointer;
+  transition: background .12s, border-color .12s;
+  white-space: nowrap;
+}
+button.btn:hover:not(:disabled) { background: var(--border); border-color: var(--border-strong); }
+button.btn:disabled { opacity: .4; cursor: not-allowed; }
+button.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.btn.primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+button.btn.danger { background: transparent; border-color: var(--danger); color: var(--danger); }
+button.btn.danger:hover:not(:disabled) { background: var(--danger); color: #fff; }
+button.btn.ghost { background: transparent; }
+button.btn.tiny { padding: 4px 8px; font-size: 11px; }
+
+/* ============ Form controls ============ */
+input[type="text"], input[type="number"], input[type="email"],
+select, textarea {
+  background: var(--panel-2);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 6px 8px;
+  font: inherit; font-size: 13px;
+  transition: border-color .12s;
+}
+input[type="text"]:focus, input[type="number"]:focus, input[type="email"]:focus,
+select:focus, textarea:focus {
+  outline: none; border-color: var(--accent);
+}
+input[type="range"] { accent-color: var(--accent); }
+input[type="color"] {
+  width: 32px; height: 28px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 1px;
+  cursor: pointer;
+}
+input[type="checkbox"] { accent-color: var(--accent); }
+
+/* ============ Status / progress ============ */
+.status      { font-size: 12px; color: var(--muted); }
+.status.err  { color: var(--danger); }
+.status.warn { color: var(--warn); }
+.status.good, .status.done, .status.ok { color: var(--good); }
+.status.working { color: var(--accent); }
+
+/* ============ App layout helpers ============ */
+.app-shell {
+  height: 100vh; height: 100dvh;
+  overflow: hidden;
+  display: flex; flex-direction: column;
+  padding: 16px; gap: 12px;
+}
+.app-header h1 { margin: 0 0 2px; }
+.app-header p  { margin: 0; }
+
+/* Hidden helper */
+.hidden { display: none !important; }
