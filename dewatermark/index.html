@@ -231,23 +231,38 @@ function findSparkle(cropCanvas, W, H, cx0, cy0, scale) {
     }
   }
 
-  // Local contrast = gray - blur; find centroid of top 0.5%
+  // Local contrast = gray - blur
   const contrast = new Float32Array(cw * ch);
   for (let i = 0; i < contrast.length; i++) contrast[i] = gray[i] - blur[i];
-  const sorted = Float32Array.from(contrast).sort();
-  const thresh = sorted[Math.floor(sorted.length * 0.995)];
+
+  // Gemini places the sparkle at a predictable offset that scales with image size.
+  // Only look for the contrast peak in a window around that prediction — searching the
+  // whole crop lets an unrelated bright object (a white page, a highlight) win instead.
+  const predX = W - 176 * scale - cx0;
+  const predY = H - 162 * scale - cy0;
+  const win = 70 * scale;
+  const x0 = Math.max(0, Math.round(predX - win)), x1 = Math.min(cw, Math.round(predX + win));
+  const y0 = Math.max(0, Math.round(predY - win)), y1 = Math.min(ch, Math.round(predY + win));
+
+  const windowVals = [];
+  for (let y = y0; y < y1; y++)
+    for (let x = x0; x < x1; x++)
+      windowVals.push(contrast[y * cw + x]);
+  windowVals.sort((a, b) => a - b);
+  const thresh = windowVals[Math.floor(windowVals.length * 0.995)];
+
   let sx = 0, sy = 0, n = 0;
-  for (let y = 0; y < ch; y++)
-    for (let x = 0; x < cw; x++)
-      if (contrast[y*cw+x] >= thresh) { sx += x; sy += y; n++; }
+  for (let y = y0; y < y1; y++)
+    for (let x = x0; x < x1; x++)
+      if (contrast[y * cw + x] >= thresh) { sx += x; sy += y; n++; }
 
   if (n >= 5) return [sx / n, sy / n];
-  // Fallback to hardcoded offset
-  return [W - 176 * scale - cx0, H - 162 * scale - cy0];
+  // Fallback to the predicted position directly
+  return [predX, predY];
 }
 
 function buildMaskCanvas(cw, ch, scale, cx, cy) {
-  // Star + halo mask
+  // Star + halo mask — sized proportionally, since Gemini scales the sparkle with image resolution
   const c = makeCanvas(cw, ch);
   const ctx = c.getContext('2d');
   ctx.fillStyle = 'black';
